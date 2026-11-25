@@ -20,5 +20,5 @@
   document.head.appendChild(style);
   document.title = 'Travel Assistant Pro 2.2';
   const header = document.querySelector('header');
-  if (header) header.innerHTML = '<div class="v2-kicker">TRAVEL ASSISTANT PRO · 2.2</div><h1>旅行社智慧業務工作台</h1><p>官網行程擷取、完整內容搜尋、行銷素材、雲端 CRM 與安全備份，一個網站完成日常工作。</p>';
+  if (header) header.innerHTML = '<div class="v2-kicker">TRAVEL ASSISTANT PRO · 2.2</div><h1>旅行社智慧業務工作台</h1><p>若有任何 bug 問題，再請自行連絡喜忠。</p>';
 })();
