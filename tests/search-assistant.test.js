@@ -1,6 +1,19 @@
 'use strict';
 const test=require('node:test');const assert=require('node:assert/strict');const {parseSearchRequest,searchTrips,officialSnapshot,officialSearchPlan,ittmsUrl,searchSummary}=require('../src/search-assistant.js');
 
+test('filters both search modes by each airport, accepting official names and codes',()=>{
+  const airports=[['桃園','桃園機場','TPE'],['松山','台北松山','TSA'],['台中','臺中機場','RMQ'],['高雄','高雄小港','KHH']];
+  const trips=airports.flatMap(([city,name,code])=>[name,code].map((departureCity,index)=>({
+    title:city+index,code:code+index,departureCity,guaranteedDeparture:!index,seats:3
+  })));
+  for(const [city,name,code] of airports){
+    assert.deepEqual(searchTrips(trips,{departureCity:city}).map(trip=>trip.departureCity),[name,code]);
+    assert.deepEqual(searchTrips(trips,{departureCity:city,guaranteedAvailable:true}).map(trip=>trip.departureCity),[name]);
+  }
+  assert.equal(searchTrips(trips,{}).length,8);
+  assert.equal(parseSearchRequest('臺中機場出發 日本').departureCity,'台中');
+});
+
 test('understands next January and a scenic keyword',()=>{const result=parseSearchRequest('給我明年1月所有藏王樹冰的行程',new Date('2026-07-20T00:00:00+08:00'));assert.equal(result.year,2027);assert.equal(result.month,1);assert.equal(result.keyword,'藏王樹冰')});
 
 test('understands a numeric month range without turning it into a calendar date',()=>{const result=parseSearchRequest('10-11月 北海道全部行程');assert.deepEqual(result.months,[10,11]);assert.equal(result.month,0);assert.equal(result.keyword,'北海道')});
