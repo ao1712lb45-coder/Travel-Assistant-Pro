@@ -291,7 +291,6 @@
     if (!$('matchMonths')) monthSelect.insertAdjacentHTML('afterend', `<div id="matchMonths" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">${Array.from({length:12},(_,index)=>`<label style="font-weight:400;font-size:12px"><input class="matchMonthChoice" type="checkbox" value="${index+1}" style="width:auto"> ${index+1}月</label>`).join('')}<span class="small" style="width:100%">未勾選任何月份＝不限月份</span></div>`);
   }
   if (keywordInput && !$('matchWeekdays')) keywordInput.insertAdjacentHTML('afterend', `<div id="matchWeekdays" style="margin-top:10px"><label>每週出發日</label><div class="hint" style="padding:8px;display:flex;gap:14px;flex-wrap:wrap">${[['一',1],['二',2],['三',3],['四',4],['五',5],['六',6],['日',0]].map(([label,value])=>`<label style="font-weight:400"><input class="matchWeekday" type="checkbox" value="${value}" checked style="width:auto"> 週${label}</label>`).join('')}</div></div>`);
-  if (keywordInput && !$('travelerType')) keywordInput.insertAdjacentHTML('afterend', `<div class="grid2" style="margin-top:10px"><div><label>旅客類型</label><select id="travelerType"><option value="">不限</option><option value="senior">長輩／銀髮</option><option value="family">親子家庭</option><option value="youth">年輕人體驗</option></select></div><div><label>行動與步調需求</label><div class="hint" style="padding:8px"><label style="font-weight:400"><input id="avoidSlopes" type="checkbox" style="width:auto"> 少爬坡／避免登山</label><label style="font-weight:400;margin-top:5px"><input id="avoidStairs" type="checkbox" style="width:auto"> 少樓梯／避免階梯</label><label style="font-weight:400;margin-top:5px"><input id="easyPace" type="checkbox" style="width:auto"> 步調輕鬆</label></div></div></div><div class="note">坡道、樓梯與無障礙資訊依官網文字初步判斷，報名前仍需向業務、景點及飯店確認。</div>`);
 
   function localDate(date) {
     const year = date.getFullYear();
@@ -486,9 +485,7 @@
     trips = global.TravelTripStorage.read();
     let customerRequest = {}; try { customerRequest=JSON.parse(button.dataset.customerRequest||'{}'); } catch (_) {}
     const keywordWords = contentKeywords($('matchKeywords').value);
-    const travelerNeeds = { travelerType:$('travelerType').value, avoidSlopes:$('avoidSlopes').checked,
-      avoidStairs:$('avoidStairs').checked, easyPace:$('easyPace').checked };
-    const contentWords = [...new Set([...keywordWords.flatMap(expandKeyword), ...profileSearchTerms(travelerNeeds)])];
+    const contentWords = [...new Set(keywordWords.flatMap(expandKeyword))];
     let officialCount = 0, officialError = '';
     if (keywordWords.length) {
       try {
@@ -514,7 +511,7 @@
       month:selectedMonths.length ? selectedMonths : $('matchMonth').value, year:customerRequest.requestedYear, keywords:keywordWords.join('、'),
       days:$('matchDays').value || customerRequest.days, minDays:customerRequest.minDays, maxDays:customerRequest.maxDays,
       departureAirport:$('matchAirport').value || (customerRequest.airports||[])[0], dateFrom:(customerRequest.dates||[])[0], dateTo:(customerRequest.dates||[])[1]||(customerRequest.dates||[])[0], sortBy:$('matchSort').value,
-      avoidLowCost:$('matchAvoidLowCost').checked || (customerRequest.preferences||[]).includes('不要廉航'), avoidShopping:$('matchAvoidShopping').checked || (customerRequest.preferences||[]).includes('不要購物站'), avoidRedEye:$('matchAvoidRedEye').checked, ...travelerNeeds };
+      avoidLowCost:$('matchAvoidLowCost').checked || (customerRequest.preferences||[]).includes('不要廉航'), avoidShopping:$('matchAvoidShopping').checked || (customerRequest.preferences||[]).includes('不要購物站'), avoidRedEye:$('matchAvoidRedEye').checked };
     let contentChecked = 0, candidateCount = 0, contentIncomplete = false;
     if (contentWords.length) {
       const candidates = trips.filter(trip => trip.code && basicMatches(trip, exactNeeds));
