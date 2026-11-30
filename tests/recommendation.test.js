@@ -4,6 +4,17 @@ const assert = require('node:assert/strict');
 require('../src/recommendation.js');
 const matcher = globalThis.TravelRecommendation;
 
+test('customer matching excludes already departed codes even when dates are relaxed',()=>{
+  const trips=[
+    {code:'HAN05VJ261025MCD',dates:'2026/10/25、2027/10/25',price:30000},
+    {code:'HAN05VJ261130MCD',dates:'2026/11/30',price:30000},
+    {code:'HAN05VJ271025MCD',dates:'2027/10/25',price:30000}
+  ];
+  assert.deepEqual(matcher.rankTrips(trips,{notBefore:'2026-11-30'}).map(({trip})=>trip.code),[
+    'HAN05VJ261130MCD','HAN05VJ271025MCD'
+  ]);
+});
+
 test('one-click region sync covers today through six months later',()=>{
   assert.deepEqual(matcher.sixMonthRange(new Date(2026,6,18)),{from:'2026-07-18',to:'2027-01-18'});
 });

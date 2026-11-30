@@ -253,11 +253,12 @@ async function searchItineraryContents(codes, keywords, fetchImpl = fetch) {
     while (cursor < list.length) {
       const index = cursor++, code = list[index];
       try { const schedule = await fetchItinerarySchedule(code, fetchImpl); results[index] = { code, matches:matchSchedule(schedule, terms) }; }
-      catch (_) { results[index] = { code, matches:[] }; }
+      catch (_) { results[index] = { code, matches:[], failed:true }; }
     }
   }
   await Promise.all(Array.from({ length:Math.min(6, list.length) }, worker));
-  return { checked:list.length, results:results.filter(item => item && item.matches.length) };
+  const failed = results.filter(item => item?.failed).length;
+  return { checked:list.length - failed, failed, results:results.filter(item => item && item.matches.length) };
 }
 
 async function fetchItineraryImage(value, fetchImpl = fetch) {

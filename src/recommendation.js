@@ -162,7 +162,15 @@
     return dates.some(date => selected.includes(date.getDay()));
   }
 
+  function hasUpcomingDeparture(trip, today) {
+    const codeDate = String(trip.code || '').toUpperCase().match(/^[A-Z]{3}\d{2}[A-Z0-9]{2}(\d{2})(\d{2})(\d{2})/);
+    if (codeDate) return `20${codeDate[1]}-${codeDate[2]}-${codeDate[3]}` >= today;
+    const dates = [...String(trip.dates || '').matchAll(/(20\d{2})[\/.-](\d{1,2})[\/.-](\d{1,2})/g)];
+    return !dates.length || dates.some(([,y,m,d])=>`${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}` >= today);
+  }
+
   function basicMatches(trip, needs) {
+    if (needs.notBefore && !hasUpcomingDeparture(trip, needs.notBefore)) return false;
     const price = numberFrom(trip.price), budget = Math.max(0, Number(needs.budget) || 0), people = Math.max(1, Number(needs.people) || 1);
     if (!destinationMatches(trip, needs.destination) || !monthMatches(trip, needs.month) || !yearMatches(trip,needs.year) || !dateRangeMatches(trip,needs.dateFrom,needs.dateTo) || !airlineMatches(trip, needs.airline) || !weekdayMatches(trip, needs.weekdays)) return false;
     if (budget && (!price || price > budget)) return false;
@@ -497,19 +505,30 @@
         if (typeof global.renderDb === 'function') global.renderDb();
       } catch (error) { officialError = error.message; }
     }
-    let contentChecked = 0;
+    const selectedMonths=[...document.querySelectorAll('.matchMonthChoice:checked')].map(input=>Number(input.value));
+    const exactNeeds = { notBefore:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()), people:$('matchPeople').value, destination:$('matchDestination').value, airline:$('matchAirline').value,
+      weekdays:[...document.querySelectorAll('.matchWeekday:checked')].map(input=>Number(input.value)),
+      budget:$('matchBudget').value, priceMin:$('matchPriceMin').value, minSeats:$('matchMinSeats').value,
+      month:selectedMonths.length ? selectedMonths : $('matchMonth').value, year:customerRequest.requestedYear, keywords:keywordWords.join('、'),
+      days:$('matchDays').value || customerRequest.days, minDays:customerRequest.minDays, maxDays:customerRequest.maxDays,
+      departureAirport:$('matchAirport').value || (customerRequest.airports||[])[0], dateFrom:(customerRequest.dates||[])[0], dateTo:(customerRequest.dates||[])[1]||(customerRequest.dates||[])[0], sortBy:$('matchSort').value,
+      avoidLowCost:$('matchAvoidLowCost').checked || (customerRequest.preferences||[]).includes('不要廉航'), avoidShopping:$('matchAvoidShopping').checked || (customerRequest.preferences||[]).includes('不要購物站'), avoidRedEye:$('matchAvoidRedEye').checked, ...travelerNeeds };
+    let contentChecked = 0, candidateCount = 0, contentIncomplete = false;
     if (contentWords.length) {
-      const needs = { people:$('matchPeople').value, destination:$('matchDestination').value,
-        budget:$('matchBudget').value, month:$('matchMonth').value };
-      const candidates = trips.filter(trip => trip.code && basicMatches(trip, needs)).slice(0, 50);
+      const candidates = trips.filter(trip => trip.code && basicMatches(trip, exactNeeds));
+      candidateCount = candidates.length;
+      const scan = candidates.slice(0, 300);
       if (candidates.length) {
-        status.textContent = `正在深入檢查 ${candidates.length} 團的每日行程、景點說明與體驗內容…`;
+        status.textContent = `正在深入檢查 ${scan.length} 團的每日行程、景點說明與體驗內容…`;
         try {
-          const params = new URLSearchParams({ codes:candidates.map(trip => trip.code).join(','), keywords:contentWords.join(',') });
-          const payload = await fetchJsonWithRetry('/api/besttour/content-search?' + params, 1, 70000);
-          contentChecked = payload.data.checked;
           const byCode = new Map(trips.map(trip => [trip.code, trip]));
-          payload.data.results.forEach(result => {
+          for(let offset=0;offset<scan.length;offset+=50){
+            status.textContent = `正在檢查每日行程：已查 ${contentChecked}／${scan.length} 團…`;
+            const params = new URLSearchParams({ codes:scan.slice(offset,offset+50).map(trip => trip.code).join(','), keywords:contentWords.join(',') });
+            const payload = await fetchJsonWithRetry('/api/besttour/content-search?' + params, 1, 170000);
+            contentChecked += Number(payload.data.checked)||0;
+            if(payload.data.failed) contentIncomplete = true;
+            payload.data.results.forEach(result => {
             const old = byCode.get(result.code); if (!old) return;
             const matchedTerms = [...new Set(result.matches.flatMap(match => match.matchedTerms))];
             const originals = keywordWords.filter(word => expandKeyword(word).some(alias => matchedTerms.includes(alias)));
@@ -519,19 +538,13 @@
               contentMatches:result.matches,
               highlights:[...new Set([...(old.highlights||[]),...attractions])]
             });
-          });
-          trips = [...byCode.values()]; global.TravelTripStorage.write(trips);
-        } catch (error) { officialError = officialError || error.message; }
+            });
+            trips = [...byCode.values()];
+          }
+          global.TravelTripStorage.write(trips);
+        } catch (error) { contentIncomplete = true; officialError = officialError || error.message; }
       }
     }
-    const selectedMonths=[...document.querySelectorAll('.matchMonthChoice:checked')].map(input=>Number(input.value));
-    const exactNeeds = { people:$('matchPeople').value, destination:$('matchDestination').value, airline:$('matchAirline').value,
-      weekdays:[...document.querySelectorAll('.matchWeekday:checked')].map(input=>Number(input.value)),
-      budget:$('matchBudget').value, priceMin:$('matchPriceMin').value, minSeats:$('matchMinSeats').value,
-      month:selectedMonths.length ? selectedMonths : $('matchMonth').value, year:customerRequest.requestedYear, keywords:keywordWords.join('、'),
-      days:$('matchDays').value || customerRequest.days, minDays:customerRequest.minDays, maxDays:customerRequest.maxDays,
-      departureAirport:$('matchAirport').value || (customerRequest.airports||[])[0], dateFrom:(customerRequest.dates||[])[0], dateTo:(customerRequest.dates||[])[1]||(customerRequest.dates||[])[0], sortBy:$('matchSort').value,
-      avoidLowCost:$('matchAvoidLowCost').checked || (customerRequest.preferences||[]).includes('不要廉航'), avoidShopping:$('matchAvoidShopping').checked || (customerRequest.preferences||[]).includes('不要購物站'), avoidRedEye:$('matchAvoidRedEye').checked, ...travelerNeeds };
     let results = rankTrips(trips, exactNeeds), relaxed = '';
     if (!results.length) {
       const alternatives = [
@@ -546,7 +559,8 @@
     }
     const box = $('matchResults'); box.innerHTML = '';
     status.className = 'status show ' + (results.length ? 'ok' : 'warn');
-    status.textContent = results.length ? `${relaxed?`沒有完全符合的商品；${relaxed}後，`:''}找到 ${results.length} 個行程。${contentChecked ? ` 已檢查 ${contentChecked} 團的完整每日行程。` : ''}${officialCount ? ` 官網另補充 ${officialCount} 筆搜尋結果。` : ''}` : (officialError ? `官網搜尋未完成：${officialError}；本機資料庫也沒有符合全部條件的行程。` : `沒有符合條件的行程。${contentChecked ? `已檢查 ${contentChecked} 團完整內容。` : '請先從行程資料庫同步目的地行程，再搜尋內容。'}`);
+    status.textContent = results.length ? `${relaxed?`沒有完全符合的商品；${relaxed}後，`:''}找到 ${results.length} 個行程。${contentChecked ? ` 已檢查 ${contentChecked} 團的完整每日行程。` : ''}${officialCount ? ` 官網另補充 ${officialCount} 筆搜尋結果。` : ''}` : (officialError ? `官網搜尋未完成：${officialError}；本機資料庫也沒有符合全部條件的行程。` : `${contentChecked<candidateCount||contentIncomplete?'已查範圍內未找到符合條件的行程。':'沒有符合條件的行程。'}${contentChecked ? `已檢查 ${contentChecked} 團完整內容。` : '請先從行程資料庫同步目的地行程，再搜尋內容。'}`);
+    if (contentChecked < candidateCount || contentIncomplete) status.textContent += ` 全文檢查：${contentChecked}／${candidateCount} 團；${candidateCount>300?'每次最多檢查 300 團，可縮小日期或地區。':''}${contentIncomplete?'部分官網全文未能讀取。':''}`;
     if (customerRequest.travelType && customerRequest.travelType !== '跟團') status.textContent += ` 注意：目前官方資料來源以團體行程為主，「${customerRequest.travelType}」商品需至外部訂房／機票系統人工確認。`;
     results.forEach((item, index) => {
       const card = document.createElement('div'); card.className = 'hint'; card.dataset.matchIndex=String(index);
