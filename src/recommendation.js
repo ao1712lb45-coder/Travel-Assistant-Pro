@@ -2,6 +2,7 @@
 (function (global) {
   'use strict';
 
+  const INITIAL_SCAN_LIMIT = 2_000;
   const CONTENT_SCAN_LIMIT = 10_000;
 
   const JAPAN = ['TYO','NRT','HND','OSA','KIX','UKB','NGO','SPK','CTS','HKD','FUK','OKA','SDJ','AOJ','AKJ','AXT','TOY','KMJ','KOJ'];
@@ -256,35 +257,9 @@
   const $ = id => document.getElementById(id);
   const button = $('runMatch');
   if (!button) return;
-  const budgetInput = $('matchBudget');
-  if (budgetInput) {
-    const budgetLabel = budgetInput.parentElement && budgetInput.parentElement.querySelector('label');
-    if (budgetLabel) budgetLabel.textContent = '每人預算範圍';
-    if (!$('matchBudgetMin')) budgetInput.insertAdjacentHTML('beforebegin', `<div id="matchBudgetMinValue" style="font-weight:800;color:#087f79;margin:4px 0 2px">最低預算：5,000 元</div><input id="matchBudgetMin" type="range" min="5000" max="400000" step="5000" value="5000" aria-label="每人最低預算" style="accent-color:#07958d;padding:8px 0">`);
-    const budgetMinInput = $('matchBudgetMin');
-    budgetInput.type = 'range'; budgetInput.min = '5000'; budgetInput.max = '400000'; budgetInput.step = '5000';
-    budgetInput.value = String(normalizeBudgetRange(budgetInput.value));
-    budgetInput.setAttribute('aria-label', '每人最高預算');
-    budgetInput.style.accentColor = '#07958d'; budgetInput.style.padding = '8px 0';
-    if (!$('matchBudgetValue')) budgetInput.insertAdjacentHTML('beforebegin', `<div id="matchBudgetValue" style="font-weight:800;color:#087f79;margin:10px 0 2px">最高預算：200,000 元</div>`);
-    if (!$('matchBudgetScale')) budgetInput.insertAdjacentHTML('afterend', `<div id="matchBudgetScale" class="small" style="display:flex;justify-content:space-between"><span>5,000 元</span><span>400,000 元</span></div>`);
-    const renderBudget = changed => {
-      if (Number(budgetMinInput.value) > Number(budgetInput.value)) {
-        if (changed === 'min') budgetInput.value = budgetMinInput.value;
-        else budgetMinInput.value = budgetInput.value;
-      }
-      $('matchBudgetMinValue').textContent = `最低預算：${Number(budgetMinInput.value).toLocaleString('zh-TW')} 元`;
-      $('matchBudgetValue').textContent = `最高預算：${Number(budgetInput.value).toLocaleString('zh-TW')} 元`;
-      if ($('matchPriceMin')) $('matchPriceMin').value = budgetMinInput.value;
-    };
-    budgetMinInput.addEventListener('input', () => renderBudget('min'));
-    budgetInput.addEventListener('input', () => renderBudget('max'));
-    button.addEventListener('click', () => renderBudget('search'), true); renderBudget('init');
-  }
   const keywordInput = $('matchKeywords');
   if (keywordInput && !$('matchAirline')) keywordInput.insertAdjacentHTML('afterend', `<label style="margin-top:10px">航空公司或代碼（選填）</label><input id="matchAirline" placeholder="例如：BX、BR、CI，或釜山航空、長榮航空">`);
-  if (keywordInput && !$('advancedMatchFilters')) keywordInput.insertAdjacentHTML('afterend', `<details id="advancedMatchFilters" style="margin-top:10px" class="hint"><summary style="cursor:pointer;font-weight:800">更多篩選條件</summary><div class="grid3" style="margin-top:10px"><div><label>最低價格</label><input id="matchPriceMin" type="number" min="0" step="1000" placeholder="例如 20000"></div><div><label>至少剩餘機位</label><input id="matchMinSeats" type="number" min="0" placeholder="例如 4"></div><div><label>行程天數</label><input id="matchDays" type="number" min="1" max="30" placeholder="例如 5"></div></div><div class="grid2" style="margin-top:10px"><div><label>出發機場</label><select id="matchAirport"><option value="">不限</option><option>桃園</option><option>台中</option><option>高雄</option></select></div><div><label>排序</label><select id="matchSort"><option value="score">符合度優先</option><option value="price">價格低到高</option><option value="date">出發日優先</option></select></div></div><div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px"><label style="font-weight:400"><input id="matchAvoidLowCost" type="checkbox" style="width:auto"> 排除廉航</label><label style="font-weight:400"><input id="matchAvoidShopping" type="checkbox" style="width:auto"> 排除購物站</label><label style="font-weight:400"><input id="matchAvoidRedEye" type="checkbox" style="width:auto"> 排除紅眼航班</label></div></details>`);
-  if ($('matchPriceMin')) { $('matchPriceMin').value = $('matchBudgetMin').value; $('matchPriceMin').parentElement.style.display = 'none'; }
+  if (keywordInput && !$('advancedMatchFilters')) keywordInput.insertAdjacentHTML('afterend', `<details id="advancedMatchFilters" style="margin-top:10px" class="hint"><summary style="cursor:pointer;font-weight:800">更多篩選條件</summary><div class="grid3" style="margin-top:10px"><div><label>至少剩餘機位</label><input id="matchMinSeats" type="number" min="0" placeholder="例如 4"></div><div><label>行程天數</label><input id="matchDays" type="number" min="1" max="30" placeholder="例如 5"></div></div><div class="grid2" style="margin-top:10px"><div><label>出發機場</label><select id="matchAirport"><option value="">不限</option><option>桃園</option><option>台中</option><option>高雄</option></select></div><div><label>排序</label><select id="matchSort"><option value="score">符合度優先</option><option value="price">價格低到高</option><option value="date">出發日優先</option></select></div></div><div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px"><label style="font-weight:400"><input id="matchAvoidLowCost" type="checkbox" style="width:auto"> 排除廉航</label><label style="font-weight:400"><input id="matchAvoidShopping" type="checkbox" style="width:auto"> 排除購物站</label><label style="font-weight:400"><input id="matchAvoidRedEye" type="checkbox" style="width:auto"> 排除紅眼航班</label></div></details>`);
   const monthSelect = $('matchMonth');
   if (monthSelect) {
     monthSelect.style.display = 'none';
@@ -507,7 +482,7 @@
     const selectedMonths=[...document.querySelectorAll('.matchMonthChoice:checked')].map(input=>Number(input.value));
     const exactNeeds = { notBefore:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()), people:$('matchPeople').value, destination:$('matchDestination').value, airline:$('matchAirline').value,
       weekdays:[...document.querySelectorAll('.matchWeekday:checked')].map(input=>Number(input.value)),
-      budget:$('matchBudget').value, priceMin:$('matchPriceMin').value, minSeats:$('matchMinSeats').value,
+      minSeats:$('matchMinSeats').value,
       month:selectedMonths.length ? selectedMonths : $('matchMonth').value, year:customerRequest.requestedYear, keywords:keywordWords.join('、'),
       days:$('matchDays').value || customerRequest.days, minDays:customerRequest.minDays, maxDays:customerRequest.maxDays,
       departureAirport:$('matchAirport').value || (customerRequest.airports||[])[0], dateFrom:(customerRequest.dates||[])[0], dateTo:(customerRequest.dates||[])[1]||(customerRequest.dates||[])[0], sortBy:$('matchSort').value,
@@ -517,12 +492,13 @@
       const candidates = trips.filter(trip => trip.code && basicMatches(trip, exactNeeds));
       candidateCount = candidates.length;
       const scan = candidates.slice(0, CONTENT_SCAN_LIMIT);
-      if (candidates.length) {
-        status.textContent = `正在深入檢查 ${scan.length} 團的每日行程、景點說明與體驗內容…`;
+      if (scan.length) {
+        let target = Math.min(scan.length, INITIAL_SCAN_LIMIT);
+        status.textContent = `正在深入檢查 ${target} 團的每日行程、景點說明與體驗內容…`;
         try {
           const byCode = new Map(trips.map(trip => [trip.code, trip]));
-          for(let offset=0;offset<scan.length;offset+=50){
-            status.textContent = `正在檢查每日行程：已查 ${contentChecked}／${scan.length} 團…`;
+          for(let offset=0;offset<target;offset+=50){
+            status.textContent = `正在檢查每日行程：已查 ${contentChecked}／${target} 團…`;
             const params = new URLSearchParams({ codes:scan.slice(offset,offset+50).map(trip => trip.code).join(','), keywords:contentWords.join(',') });
             const payload = await fetchJsonWithRetry('/api/besttour/content-search?' + params, 1, 170000);
             contentChecked += Number(payload.data.checked)||0;
@@ -539,6 +515,9 @@
             });
             });
             trips = [...byCode.values()];
+            if (offset + 50 >= target && target < scan.length && !rankTrips(trips, exactNeeds).length) {
+              if (global.confirm(`已查 ${contentChecked.toLocaleString('zh-TW')} 團，尚未找到完全符合的行程。要繼續搜尋嗎？將接續檢查，累計最多 ${scan.length.toLocaleString('zh-TW')} 團。`)) target = scan.length;
+            }
           }
           global.TravelTripStorage.write(trips);
         } catch (error) { contentIncomplete = true; officialError = officialError || error.message; }
@@ -551,8 +530,7 @@
         [{...exactNeeds, dateFrom:'',dateTo:''}, '已放寬：指定日期範圍'],
         [{...exactNeeds, month:''}, '已放寬：出發月份'],
         [{...exactNeeds, departureAirport:''}, '已放寬：出發機場'],
-        [{...exactNeeds, days:''}, '已放寬：旅遊天數'],
-        [{...exactNeeds, budget:Math.round((Number(exactNeeds.budget)||0)*1.15)}, '已放寬：預算上限增加 15%']
+        [{...exactNeeds, days:''}, '已放寬：旅遊天數']
       ];
       for (const [needs,label] of alternatives) { const found=rankTrips(trips,needs); if(found.length){results=found.map(item=>({...item,relaxation:label}));relaxed=label;break;} }
     }
