@@ -2,6 +2,8 @@
 (function (global) {
   'use strict';
 
+  const CONTENT_SCAN_LIMIT = 10_000;
+
   const JAPAN = ['TYO','NRT','HND','OSA','KIX','UKB','NGO','SPK','CTS','HKD','FUK','OKA','SDJ','AOJ','AKJ','AXT','TOY','KMJ','KOJ'];
   const SOUTHEAST_ASIA = ['BKK','CNX','HKT','USM','DAD','HAN','SGN','PQC','SIN','KUL','BKI','PEN','DPS','CGK','MNL','CEB','PNH','RGN','BWN','VTE'];
   const ALL_SYNC_REGIONS = ['日本','韓國','中國','東南亞','中西歐','北歐','南歐','東歐','美加','紐澳','中東非洲'];
@@ -517,7 +519,7 @@
     if (contentWords.length) {
       const candidates = trips.filter(trip => trip.code && basicMatches(trip, exactNeeds));
       candidateCount = candidates.length;
-      const scan = candidates.slice(0, 300);
+      const scan = candidates.slice(0, CONTENT_SCAN_LIMIT);
       if (candidates.length) {
         status.textContent = `正在深入檢查 ${scan.length} 團的每日行程、景點說明與體驗內容…`;
         try {
@@ -560,7 +562,7 @@
     const box = $('matchResults'); box.innerHTML = '';
     status.className = 'status show ' + (results.length ? 'ok' : 'warn');
     status.textContent = results.length ? `${relaxed?`沒有完全符合的商品；${relaxed}後，`:''}找到 ${results.length} 個行程。${contentChecked ? ` 已檢查 ${contentChecked} 團的完整每日行程。` : ''}${officialCount ? ` 官網另補充 ${officialCount} 筆搜尋結果。` : ''}` : (officialError ? `官網搜尋未完成：${officialError}；本機資料庫也沒有符合全部條件的行程。` : `${contentChecked<candidateCount||contentIncomplete?'已查範圍內未找到符合條件的行程。':'沒有符合條件的行程。'}${contentChecked ? `已檢查 ${contentChecked} 團完整內容。` : '請先從行程資料庫同步目的地行程，再搜尋內容。'}`);
-    if (contentChecked < candidateCount || contentIncomplete) status.textContent += ` 全文檢查：${contentChecked}／${candidateCount} 團；${candidateCount>300?'每次最多檢查 300 團，可縮小日期或地區。':''}${contentIncomplete?'部分官網全文未能讀取。':''}`;
+    if (contentChecked < candidateCount || contentIncomplete) status.textContent += ` 全文檢查：${contentChecked}／${candidateCount} 團；${candidateCount>CONTENT_SCAN_LIMIT?`每次最多檢查 ${CONTENT_SCAN_LIMIT.toLocaleString('en-US')} 團，可縮小日期或地區。`:''}${contentIncomplete?'部分官網全文未能讀取。':''}`;
     if (customerRequest.travelType && customerRequest.travelType !== '跟團') status.textContent += ` 注意：目前官方資料來源以團體行程為主，「${customerRequest.travelType}」商品需至外部訂房／機票系統人工確認。`;
     results.forEach((item, index) => {
       const card = document.createElement('div'); card.className = 'hint'; card.dataset.matchIndex=String(index);
