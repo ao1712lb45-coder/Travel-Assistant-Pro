@@ -234,6 +234,8 @@
       code:fresh.code || old.code, title:fresh.title || old.title, mainTitle:fresh.mainTitle || fresh.title || old.mainTitle,
       price:fresh.price || old.price, dates:fresh.dates || old.dates, seats:Number.isFinite(Number(fresh.seats)) ? Number(fresh.seats) : old.seats,
       airline:fresh.airline || old.airline, destination:fresh.destination || old.destination, url:fresh.url || old.url,
+      departureCity:fresh.departureCity || old.departureCity, travelStatus:fresh.travelStatus ?? old.travelStatus,
+      guaranteedDeparture:fresh.guaranteedDeparture ?? old.guaranteedDeparture, promotions:fresh.promotions ?? old.promotions,
       source:fresh.source || old.source, updated:fresh.updated || new Date().toISOString()
     };
   }
@@ -308,6 +310,7 @@
     stopButton.id = 'stopSync'; stopButton.type = 'button'; stopButton.textContent = '停止同步'; stopButton.disabled = true;
     syncButton.insertAdjacentElement('afterend', stopButton);
     let stopRequested = false, allSyncActive = false, allSyncCancelled = false;
+    let allSyncChanged = false, allSyncFailed = false;
     stopButton.addEventListener('click', () => {
       stopRequested = true; allSyncCancelled = true; stopButton.disabled = true; stopButton.textContent = '停止中…';
       const status = $('syncStatus'); status.className = 'status show warn'; status.textContent = '正在完成並儲存目前這一批，完成後就會停止。';
@@ -347,6 +350,7 @@
     allSyncButton.addEventListener('click', async () => {
       if (allSyncActive || syncButton.disabled) return;
       allSyncActive = true; allSyncCancelled = false; allSyncButton.disabled = true;
+      allSyncChanged = false; allSyncFailed = false;
       const range = oneYearRange(new Date());
       $('syncDateFrom').value = range.from; $('syncDateTo').value = range.to; $('syncLimit').value = '5000';
       for (let index = 0; index < ALL_SYNC_REGIONS.length; index++) {
@@ -356,14 +360,14 @@
       }
       const database = global.TravelTripStorage.read();
       const status = $('syncStatus');
-      status.className = 'status show ' + (allSyncCancelled ? 'warn' : 'ok');
-      status.textContent = allSyncCancelled ? `全部同步已停止，目前資料庫共有 ${database.length} 團。` : `全部地區同步完成，資料庫共有 ${database.length} 團（重複團號已自動合併）。`;
-      if(!allSyncCancelled)localStorage.setItem('travelCatalogLastRefresh',new Date().toISOString());
+      status.className = 'status show ' + (allSyncCancelled || allSyncFailed ? 'warn' : 'ok');
+      status.textContent = allSyncCancelled ? `全部同步已停止，目前資料庫共有 ${database.length} 團。` : allSyncFailed ? `部分地區未完成，下次會再比對；目前共有 ${database.length} 團。` : `全部地區同步完成，資料庫共有 ${database.length} 團（重複團號已自動合併）。`;
+      if(!allSyncCancelled&&!allSyncFailed)localStorage.setItem('travelCatalogLastRefresh',new Date().toISOString());
       localStorage.removeItem('travelCatalogRefreshStartedAt');
       allSyncActive = false; allSyncButton.disabled = false;
-      if(!allSyncCancelled)document.dispatchEvent(new CustomEvent('travel:catalog-refresh-complete'));
+      if(allSyncChanged)document.dispatchEvent(new CustomEvent('travel:catalog-refresh-complete'));
     });
-    setTimeout(()=>{const started=Date.parse(localStorage.getItem('travelCatalogRefreshStartedAt')||''),alreadyRunning=Number.isFinite(started)&&Date.now()-started<2*60*60*1000;if(shouldRefreshCatalog(localStorage.getItem('travelCatalogLastRefresh'))&&!alreadyRunning&&!allSyncActive&&!syncButton.disabled){localStorage.setItem('travelCatalogRefreshStartedAt',new Date().toISOString());const status=$('syncStatus');status.className='status show warn';status.textContent='正在執行每日官網行程更新，會自動加入新上架行程並更新既有資料…';allSyncButton.click()}},1500);
+    setTimeout(async()=>{if(await global.travelDriveCatalogReady !== true)return;const started=Date.parse(localStorage.getItem('travelCatalogRefreshStartedAt')||''),alreadyRunning=Number.isFinite(started)&&Date.now()-started<2*60*60*1000;if(shouldRefreshCatalog(localStorage.getItem('travelCatalogLastRefresh'))&&!alreadyRunning&&!allSyncActive&&!syncButton.disabled){localStorage.setItem('travelCatalogRefreshStartedAt',new Date().toISOString());const status=$('syncStatus');status.className='status show warn';status.textContent='已確認 Drive 資料，正在比對官網新增或變更的行程…';allSyncButton.click()}},1500);
     syncButton.addEventListener('click', async () => {
       const keyword = $('syncKeyword').value.trim();
       const status = $('syncStatus');
@@ -380,6 +384,7 @@
       status.className = 'status show warn'; status.textContent = checkpoint.processed ? `從上次的 ${checkpoint.processed} 團後繼續…` : '正在分批同步官網行程，每批會立即儲存…';
       try {
         let database = global.TravelTripStorage.read();
+        let changedDuringRun = false;
         const byCode = new Map(database.map(trip => [trip.code, trip]));
         let completed = false, stopped = false, officialPages = 0;
         while (checkpoint.processed < limit && !completed) {
@@ -389,23 +394,29 @@
             dateTo:$('syncDateTo').value.replaceAll('-','/'), page:String(checkpoint.nextPage), pageSize:String(pageSize) });
           const payload = await fetchJsonWithRetry('/api/besttour/search?' + params, 3, 45000);
           const rows = (payload.data.trips || []).slice(0, Math.max(0, limit - checkpoint.processed)); officialPages = payload.data.totalPages || officialPages;
+          const before = checkpoint.added + checkpoint.updated;
           rows.forEach(trip => {
             const parsed = global.TravelAssistantParser && global.TravelAssistantParser.parseTourCode(trip.code);
             if (parsed && parsed.airline) trip.airline = parsed.airline.replace('（舊代碼）','');
             const old = byCode.get(trip.code);
             if (old) {
-              const changed = ['title','mainTitle','price','dates','seats','airline','destination','url'].some(key => String(old[key] ?? '') !== String(trip[key] ?? ''));
-              if (changed) { byCode.set(trip.code, mergeOfficialTrip(old, trip)); checkpoint.updated++; }
+              const merged = mergeOfficialTrip(old, trip);
+              const changed = ['title','mainTitle','price','dates','seats','airline','destination','url','departureCity','travelStatus','guaranteedDeparture','promotions'].some(key => JSON.stringify(old[key] ?? null) !== JSON.stringify(merged[key] ?? null));
+              if (changed) { byCode.set(trip.code, merged); checkpoint.updated++; }
               else checkpoint.skipped++;
             }
             else { byCode.set(trip.code, trip); checkpoint.added++; }
           });
           checkpoint.processed += rows.length; checkpoint.nextPage++;
-          global.TravelTripStorage.write([...byCode.values()]);
+          if (checkpoint.added + checkpoint.updated > before) {
+            global.TravelTripStorage.write([...byCode.values()]);
+            changedDuringRun = true;
+            if (allSyncActive) allSyncChanged = true;
+          }
           localStorage.setItem('travelSyncCheckpoint', JSON.stringify(checkpoint));
           const percent = Math.min(99, Math.round(checkpoint.processed / Math.max(1, limit) * 100));
           $('syncProgress').value = percent; $('syncProgressPercent').textContent = percent + '%';
-          $('syncProgressText').textContent = `已儲存 ${checkpoint.processed} 團，正在讀取第 ${checkpoint.nextPage} 批…`;
+          $('syncProgressText').textContent = `已檢查 ${checkpoint.processed} 團，正在讀取第 ${checkpoint.nextPage} 批…`;
           status.textContent = `同步中：新增 ${checkpoint.added} 團、更新 ${checkpoint.updated} 團、略過未變更 ${checkpoint.skipped} 團。`;
           if (stopRequested) { stopped = true; break; }
           const maxPages = officialPages || 100;
@@ -420,11 +431,12 @@
         }
         localStorage.removeItem('travelSyncCheckpoint');
         $('syncProgress').value = 100; $('syncProgressPercent').textContent = '100%'; $('syncProgressText').textContent = '同步完成';
-        if (typeof global.renderDb === 'function') global.renderDb();document.dispatchEvent(new CustomEvent('travel:database-updated',{detail:{source:'official-sync',deferBackup:allSyncActive}}));
+        if (typeof global.renderDb === 'function') global.renderDb();if(changedDuringRun||checkpoint.added||checkpoint.updated)document.dispatchEvent(new CustomEvent('travel:database-updated',{detail:{source:'official-sync',deferBackup:allSyncActive}}));
         status.className = 'status show ok';
         status.textContent = `同步完成：新增 ${checkpoint.added} 團、更新 ${checkpoint.updated} 團、略過未變更 ${checkpoint.skipped} 團，共檢查 ${checkpoint.processed} 團。`;
       } catch (error) {
         localStorage.setItem('travelSyncCheckpoint', JSON.stringify(checkpoint));
+        if (allSyncActive) allSyncFailed = true;
         status.className = 'status show err'; status.textContent = error.message + ` 已保留進度（${checkpoint.processed} 團），稍後再按一次「從 Besttour 官網同步」即可繼續。`;
       } finally { syncButton.disabled = false; syncButton.textContent = '從 Besttour 官網同步'; stopButton.disabled = true; stopButton.textContent = '停止同步'; }
     });
