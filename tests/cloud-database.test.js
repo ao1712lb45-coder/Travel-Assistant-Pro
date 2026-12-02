@@ -2,7 +2,37 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
 const { mergeTrips, mergeClients, changedTrips, backupTripCount, latestBackupNeedsDownload } = require('../src/cloud-database');
+
+test('Drive startup requests status and backups in a browser without Node global', async () => {
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, { style:{} });
+    return elements.get(id);
+  };
+  const calls = [];
+  const context = vm.createContext({
+    document:{
+      readyState:'complete',
+      getElementById:id=>id==='cloudDatabasePanel'?null:id==='syncBesttour'?{closest:()=>({querySelector:()=>({insertAdjacentElement(){}})})}:element(id),
+      createElement:()=>({style:{}}),
+      addEventListener(){}
+    },
+    localStorage:{getItem:()=>null},
+    TravelTripStorage:{read:()=>[]},
+    AbortController,setTimeout,clearTimeout,
+    fetch:async url=>{
+      calls.push(url);
+      return {ok:true,json:async()=>({ok:true,data:url.endsWith('/status')?{configured:true}:{backups:[]}})};
+    }
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('../src/cloud-database'),'utf8'),context);
+  assert.equal(await context.travelDriveCatalogReady,true);
+  assert.deepEqual(calls,['/api/google-drive/status','/api/google-drive/backups']);
+  assert.match(element('driveBackupSelect').innerHTML,/Drive 尚無資料/);
+});
 
 test('cloud merge returns only one record for each normalized tour code', () => {
   const merged = mergeTrips(
