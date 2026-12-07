@@ -111,7 +111,9 @@
   function opener(style, variant) { const choices = OPENERS[style] || OPENERS.natural; return choices[(variant - 1) % choices.length]; }
   function blueprint(variant) { return COPY_BLUEPRINTS[(variant - 1) % COPY_BLUEPRINTS.length]; }
   function lineText(d, style, variant) {
-    const script = blueprint(variant), title = `【${clean(d.title)}${d.days && !clean(d.title).includes(d.days) ? ` ${d.days}` : ''}】`;
+    const name = clean(d.title);
+    const hasDuration = /[一二三四五六七八九十兩两廿百〇零0-9]+\s*[日天]/u.test(name.normalize('NFKC'));
+    const script = blueprint(variant), title = `【${name}${d.days && !hasDuration ? ` ${d.days}` : ''}】`;
     const b = bullets(d, variant % 2 ? '✅' : '🔸');
     const url = valid(d.url) ? `\n\n🔗 完整行程：\n${d.url}` : '';
     return `${decorator(variant)}\n${opener(style, variant)}\n${script.opening}\n\n${title}\n\n${script.body}\n\n${b}\n\n${info(d)}${dailyPrices(d)}${url}\n\n${script.closing}\n${contact(d)}`.trim();
