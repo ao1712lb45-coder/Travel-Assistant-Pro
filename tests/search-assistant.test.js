@@ -132,3 +132,11 @@ test('Japanese region expansion requests nearby destinations and admits their to
     ],request).map(trip=>trip.code),[code]);
   }
 });
+test('airport prefixes resolve to regions and primary region tours rank first',()=>{
+  for(const [prefix,region] of [['SPK','北海道'],['TYO','東京'],['OSA','關西']])assert.equal(parseSearchRequest(prefix).keyword,region);
+  const trips=[
+    {code:'KMJ05JX270402A',title:'熊本五日',dates:'2027/04/02',seats:4},
+    {code:'FUK05BR270403A',title:'福岡五日',dates:'2027/04/03',seats:4}
+  ];
+  assert.deepEqual(searchTrips(trips,{keyword:'福岡'}).map(trip=>trip.code),['FUK05BR270403A','KMJ05JX270402A']);
+});
