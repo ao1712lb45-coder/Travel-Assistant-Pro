@@ -89,6 +89,7 @@
       }
     } catch (_) {}
     code ||= normalize(tourCode);
+    if (globalThis.TravelIttmsAgent) return globalThis.TravelIttmsAgent.itinerary(code);
     return code ? `https://itinerary.ittms.com.tw/?travel_no=${encodeURIComponent(code)}&agt_no=3004C5` : '';
   }
   const list = d => (d.highlights || []).filter(Boolean).slice(0, 5);

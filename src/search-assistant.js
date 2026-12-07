@@ -7,7 +7,7 @@
   function matchesDeparture(value,city){const origin=clean(value).replaceAll('臺','台').toUpperCase();return origin.includes(city)||Boolean(AIRPORT_CODES[city]&&origin.split(/[^A-Z]+/).includes(AIRPORT_CODES[city]));}
   const ITTMS_AGENT='3004C5';
   const ALL_OFFICIAL_REGIONS=['日本','韓國','中國','東南亞','中西歐','北歐','南歐','東歐','美加','紐澳','中東非洲'];
-  function ittmsUrl(code){const value=clean(code).toUpperCase();return value?`https://itinerary.ittms.com.tw/?travel_no=${encodeURIComponent(value)}&agt_no=${ITTMS_AGENT}`:''}
+  function ittmsUrl(code){if(global.TravelIttmsAgent)return global.TravelIttmsAgent.itinerary(code);const value=clean(code).toUpperCase();return value?`https://itinerary.ittms.com.tw/?travel_no=${encodeURIComponent(value)}&agt_no=${ITTMS_AGENT}`:''}
   function chineseNumber(value){const map={一:1,二:2,兩:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10,十一:11,十二:12};return map[value]||Number(value)||0}
   function moneyValue(value){const source=clean(value).replace(/[,，\s]/g,''),match=source.match(/(\d+(?:\.\d+)?)\s*(萬|千)?/);if(!match)return 0;const multiplier=match[2]==='萬'?10000:match[2]==='千'?1000:1;return Math.round(Number(match[1])*multiplier)}
   function priceRange(source){

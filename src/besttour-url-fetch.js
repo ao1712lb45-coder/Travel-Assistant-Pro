@@ -20,7 +20,7 @@
   function show(text, type) { message.textContent = text; message.className = 'status show ' + (type || 'warn'); }
   function setValue(id, value) { const element = $(id); if (element) element.value = value == null ? '' : value; }
   function applyResult(result, pageText, normalizedUrl) {
-    setValue('rawText', pageText); setValue('url', normalizedUrl); setValue('tourCodeInput', result.code); setValue('code', result.code);
+    setValue('rawText', pageText); setValue('url', window.TravelIttmsAgent?.rewrite(normalizedUrl) ?? normalizedUrl); setValue('tourCodeInput', result.code); setValue('code', result.code);
     setValue('days', result.days ? result.days + '日' : ''); setValue('mainTitle', result.title); setValue('subtitle', result.subtitle);
     setValue('price', result.price); setValue('airline', result.airline); setValue('dates', result.dates.join('、'));
     setValue('highlights', result.highlights.join('\n'));

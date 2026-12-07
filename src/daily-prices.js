@@ -17,7 +17,7 @@
     return{count:rows.length,minimum,price:minimum?`${minimum.toLocaleString('zh-TW')}元起`:'',dates:rows.map(item=>shortDate(item.date)).join('、')};
   }
   function lowestDeparture(values){return normalizeDepartures(values).filter(item=>item.code).sort((a,b)=>a.price-b.price||a.date.localeCompare(b.date))[0]||null}
-  function itineraryUrl(code){const value=clean(code).toUpperCase();return value?`https://itinerary.ittms.com.tw/?travel_no=${encodeURIComponent(value)}&agt_no=3004C5`:''}
+  function itineraryUrl(code){if(globalThis.TravelIttmsAgent)return globalThis.TravelIttmsAgent.itinerary(code);const value=clean(code).toUpperCase();return value?`https://itinerary.ittms.com.tw/?travel_no=${encodeURIComponent(value)}&agt_no=3004C5`:''}
   function dailyPriceRows(values){const rows=normalizeDepartures(values),minimum=rows.length?Math.min(...rows.map(item=>item.price)):0;return rows.map(item=>({...item,label:shortDate(item.date),priceLabel:`${item.price.toLocaleString('zh-TW')} 元`,lowest:item.price===minimum}))}
   function groupedPriceRows(values){const rows=dailyPriceRows(values),groups=new Map();rows.forEach(item=>{if(!groups.has(item.price))groups.set(item.price,{price:item.price,priceLabel:`${item.price.toLocaleString('zh-TW')}元`,dates:[],lowest:item.lowest});groups.get(item.price).dates.push(item.label)});return [...groups.values()].sort((a,b)=>a.price-b.price)}
   function marketingPriceText(values){const groups=groupedPriceRows(values);return groups.length?`\n\n💰 每日出發價格\n${groups.map(item=>`💰 ${item.priceLabel}${item.lowest?'（最低價）':''}｜${item.dates.join('、')}`).join('\n')}`:''}

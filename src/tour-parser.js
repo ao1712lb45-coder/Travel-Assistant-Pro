@@ -45,6 +45,7 @@
     if (!raw) return '';
     try {
       const parsed = new URL(raw);
+      if (globalThis.TravelIttmsAgent) return globalThis.TravelIttmsAgent.rewrite(parsed.toString());
       if (parsed.hostname.includes('ittms.com.tw')) parsed.searchParams.set('agt_no', '3004C5');
       return parsed.toString();
     } catch (_) {
