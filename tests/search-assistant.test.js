@@ -140,3 +140,18 @@ test('airport prefixes resolve to regions and primary region tours rank first',(
   ];
   assert.deepEqual(searchTrips(trips,{keyword:'福岡'}).map(trip=>trip.code),['FUK05BR270403A','KMJ05JX270402A']);
 });
+test('European and Central Asian regions search and match country-only titles',()=>{
+  for(const [region,term,title] of [
+    ['北歐','挪威','芬蘭挪威瑞典丹麥冰島'],
+    ['南歐','西班牙','西班牙葡萄牙'],
+    ['中西歐','德國','德瑞法'],
+    ['東歐','捷克','奧捷匈'],
+    ['中亞','烏茲別克','哈薩克烏茲別克']
+  ]){
+    const request=parseSearchRequest('4/2-4/3 '+region,new Date(2026,11,7));
+    assert.ok(officialSearchPlan(request).keywords.includes(term));
+    const trip={code:'AAA05BR270402A',title,dates:'2027/04/02',seats:4};
+    const wrong={code:'BBB05BR270402A',title:'東京',dates:'2027/04/02',seats:4};
+    assert.deepEqual(searchTrips([trip,wrong],request).map(x=>x.code),[trip.code]);
+  }
+});

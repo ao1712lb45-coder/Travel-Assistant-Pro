@@ -29,6 +29,11 @@
   };
   const EUROPE_TERMS=['歐洲','英國','英格蘭','蘇格蘭','倫敦','法國','巴黎','義大利','意大利','羅馬','米蘭','威尼斯','德國','慕尼黑','法蘭克福','瑞士','奧地利','維也納','荷蘭','比利時','盧森堡','西班牙','葡萄牙','希臘','捷克','匈牙利','波蘭','斯洛伐克','克羅埃西亞','斯洛維尼亞','塞爾維亞','羅馬尼亞','保加利亞','芬蘭','瑞典','挪威','丹麥','冰島','愛沙尼亞','拉脫維亞','立陶宛','中西歐','東歐','南歐','北歐','巴爾幹','德瑞法','英法','義瑞','西葡'];
   const DESTINATION_ALIASES={
+    '北歐':['北歐','芬蘭','挪威','瑞典','丹麥','冰島','赫爾辛基','奧斯陸','斯德哥爾摩','哥本哈根','雷克雅維克'],
+    '南歐':['南歐','義大利','意大利','西班牙','葡萄牙','希臘','馬爾他','西葡','伊比利','羅馬','米蘭','威尼斯','巴塞隆納','馬德里','里斯本','雅典'],
+    '中西歐':['中西歐','中歐','西歐','法國','德國','瑞士','奧地利','荷蘭','比利時','盧森堡','英國','愛爾蘭','德瑞法','法瑞義','德奧瑞','英法','荷比盧','巴黎','倫敦','維也納','阿姆斯特丹'],
+    '東歐':['東歐','捷克','匈牙利','波蘭','斯洛伐克','羅馬尼亞','保加利亞','巴爾幹','克羅埃西亞','斯洛維尼亞','塞爾維亞','波士尼亞','蒙特內哥羅','奧捷','捷奧','布拉格','布達佩斯','華沙'],
+    '中亞':['中亞','哈薩克','哈薩克斯坦','烏茲別克','烏茲別克斯坦','吉爾吉斯','吉爾吉斯斯坦','塔吉克','塔吉克斯坦','土庫曼','土庫曼斯坦','撒馬爾罕','塔什干','布哈拉','阿拉木圖','比什凱克'],
     '東北':['東北','仙台','青森','秋田','山形','岩手','福島','藏王','奧入瀨','十和田','銀山溫泉','SDJ','AOJ','AXT','HNA'],
     '北海道':['北海道','札幌','函館','旭川','小樽','富良野','美瑛','SPK','CTS','HKD','AKJ'],
     '北陸':['北陸','富山','金澤','金沢','立山','黑部','白川鄉','合掌村','名古屋','TOY','KMQ','NGO'],
@@ -42,6 +47,13 @@
     '泰國':['泰國','曼谷','清邁','清萊','普吉島','蘇美島','芭達雅','華欣','考艾','大城','喀比','甲米','皮皮島','BKK','CNX','CEI','HKT','USM','KBV']
   };
   const JAPAN_LIVE_REGIONS=new Set(['東北','北海道','北陸','關西','關東','東京','九州','福岡','沖繩']);
+  const EUROPE_CENTRAL_ASIA_LIVE_TERMS={
+    北歐:['北歐','芬蘭','挪威','瑞典','丹麥','冰島'],
+    南歐:['南歐','義大利','西班牙','葡萄牙','希臘','馬爾他','西葡'],
+    中西歐:['中西歐','法國','德國','瑞士','奧地利','荷蘭','比利時','盧森堡','英國','愛爾蘭','德瑞法','荷比盧'],
+    東歐:['東歐','捷克','匈牙利','波蘭','斯洛伐克','羅馬尼亞','保加利亞','巴爾幹','克羅埃西亞','斯洛維尼亞','奧捷'],
+    中亞:['中亞','哈薩克','烏茲別克','吉爾吉斯','塔吉克','土庫曼']
+  };
   const REGION_PREFIXES={北海道:['SPK','CTS','HKD','AKJ'],東京:['TYO','NRT','HND'],關東:['TYO','NRT','HND'],關西:['OSA','KIX','UKB'],九州:['FUK','KMJ','KOJ'],福岡:['FUK'],北陸:['TOY','KMQ'],東北:['SDJ','AOJ','AXT','HNA'],沖繩:['OKA']};
   const REGION_BY_PREFIX={SPK:'北海道',CTS:'北海道',HKD:'北海道',AKJ:'北海道',TYO:'東京',NRT:'東京',HND:'東京',OSA:'關西',KIX:'關西',UKB:'關西',FUK:'福岡',KMJ:'熊本',TOY:'北陸',KMQ:'北陸',SDJ:'東北',OKA:'沖繩',NGO:'名古屋'};
   function regionPriority(trip,keyword){return REGION_PREFIXES[keyword]?.includes(clean(trip.code).toUpperCase().slice(0,3))?0:1}
@@ -118,7 +130,7 @@
   function searchTrips(trips,request){const keyword=clean(request.keyword).toLowerCase(),months=(request.months&&request.months.length?request.months:request.month?[request.month]:[]).map(Number),dayRange=request.dayRange||[],dateRange=request.dateRange||[],minPrice=Number(request.minPrice)||0,maxPrice=Number(request.maxPrice)||0,filtered=(trips||[]).filter(trip=>{if(isSoldOut(trip))return false;const text=tripText(trip);if(keyword){const aliases=DESTINATION_ALIASES[request.keyword]||[],keywordMatch=keyword==='歐洲'?EUROPE_TERMS.some(term=>text.includes(term.toLowerCase())):aliases.length?aliases.some(term=>text.includes(term.toLowerCase())):text.includes(keyword);if(!keywordMatch)return false}if(request.guaranteedAvailable&&(!(trip.guaranteedDeparture===true||clean(trip.travelStatus)==='1')||Number(trip.seats)<=0))return false;if(request.departureCity&&!matchesDeparture(trip.departureCity,request.departureCity))return false;const price=moneyValue(trip.price);if((minPrice||maxPrice)&&!price)return false;if(minPrice&&price<minPrice)return false;if(maxPrice&&price>maxPrice)return false;const dates=tripDates(trip);if(request.year&&dates.length&&!dates.some(date=>date.year===request.year))return false;if(months.length&&dates.length&&!dates.some(date=>(!request.year||date.year===request.year)&&months.includes(date.month)))return false;if(dayRange.length&&dates.length&&!dates.some(date=>(!request.year||date.year===request.year)&&(!months.length||months.includes(date.month))&&date.day>=dayRange[0]&&date.day<=dayRange[1]))return false;if(dateRange.length&&dates.length&&!dates.some(date=>{const value=`${date.year}-${String(date.month).padStart(2,'0')}-${String(date.day).padStart(2,'0')}`;return value>=dateRange[0]&&value<=dateRange[1]}))return false;return true});return mergeProducts(filtered).sort((a,b)=>regionPriority(a,request.keyword)-regionPriority(b,request.keyword)||clean(a.dates).localeCompare(clean(b.dates))).slice(0,100)}
   function officialSnapshot(cached,fresh){const saved=new Map((cached||[]).map(trip=>[clean(trip.code).toUpperCase(),trip]));return (fresh||[]).map(trip=>{const code=clean(trip.code).toUpperCase();return {...(saved.get(code)||{}),...trip,code}})}
   function officialSearchPlan(request,now=new Date()){
-    const keywords=request.keyword==='歐洲'?['歐洲','德瑞法','義大利','北歐','東歐','南歐','西班牙']:request.keyword==='日本'?['日本','東京','關東','北海道','東北','關西','九州','沖繩','北陸','中部','四國']:JAPAN_LIVE_REGIONS.has(request.keyword)?DESTINATION_ALIASES[request.keyword].filter(term=>!(/^[A-Z]{3}$/.test(term))):request.keyword?[request.keyword]:ALL_OFFICIAL_REGIONS;
+    const keywords=request.keyword==='歐洲'?['歐洲','德瑞法','義大利','北歐','東歐','南歐','西班牙']:request.keyword==='日本'?['日本','東京','關東','北海道','東北','關西','九州','沖繩','北陸','中部','四國']:JAPAN_LIVE_REGIONS.has(request.keyword)?DESTINATION_ALIASES[request.keyword].filter(term=>!(/^[A-Z]{3}$/.test(term))):Object.hasOwn(EUROPE_CENTRAL_ASIA_LIVE_TERMS,request.keyword)?EUROPE_CENTRAL_ASIA_LIVE_TERMS[request.keyword]:request.keyword?[request.keyword]:ALL_OFFICIAL_REGIONS;
     let dateFrom=(request.dateRange||[])[0]||'',dateTo=(request.dateRange||[])[1]||dateFrom;
     const months=(request.months||[]).map(Number).filter(Boolean);
     if(!dateFrom&&months.length){const first=months[0],last=months[months.length-1],startYear=request.year||now.getFullYear()+(first<now.getMonth()+1?1:0),endYear=last<first?startYear+1:startYear;dateFrom=`${startYear}-${String(first).padStart(2,'0')}-01`;dateTo=`${endYear}-${String(last).padStart(2,'0')}-${new Date(endYear,last,0).getDate()}`}
