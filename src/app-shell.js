@@ -13,18 +13,18 @@
   if (!crmSection || !enterpriseSection || !assistantSection || !wordSection) return;
 
   const views = [
-    { id:'start', label:'匯入行程', icon:'1', sections:sections.slice(0,2), help:'輸入團號或網址，自動抓取並解析官方行程。' },
-    { id:'trip', label:'確認行程', icon:'2', sections:[sections[2]], help:'確認名稱、價格、日期、航空公司與行程亮點。' },
-    { id:'copy', label:'行銷素材', icon:'3', sections:[sections[3]], help:'一鍵產生 LINE、Facebook、Threads、EDM、福委提案與短影音腳本。' },
-    { id:'check', label:'發布檢查', icon:'4', sections:[sections[4]], help:'發布前確認必要資料與網址格式。' },
-    { id:'match', label:'客戶配對', icon:'5', sections:[sections[5]], help:'依地區、預算、月份與完整行程內容搜尋合適團體。' },
-    { id:'database', label:'行程資料庫', icon:'6', sections:[sections[6]], help:'同步、搜尋、匯入與備份行程資料。' },
-    { id:'crm', label:'客戶 CRM', icon:'7', sections:[crmSection], help:'記錄客戶喜好與避開條件，快速檢查行程適配度。' },
-    { id:'enterprise', label:'企業福委', icon:'8', sections:[enterpriseSection], help:'一次選取多個行程，產生企業戶專用的提案電子郵件。' },
-    { id:'assistant', label:'搜尋助手', icon:'9', sections:[assistantSection], help:'用一句話搜尋指定月份與景點，勾選行程後產生 LINE 社群文案。' },
-    { id:'word', label:'行程 Word', icon:'10', sections:[wordSection], help:'建立可編輯的圖文行程表，將景點圖片直接嵌入 Word 文件。' }
+    { id:'start', label:'匯入行程', sections:sections.slice(0,2), help:'輸入團號或網址，自動抓取並解析官方行程。' },
+    { id:'trip', label:'確認行程', sections:[sections[2]], help:'確認名稱、價格、日期、航空公司與行程亮點。' },
+    { id:'copy', label:'行銷素材', sections:[sections[3]], help:'一鍵產生 LINE、Facebook、Threads、EDM、福委提案與短影音腳本。' },
+    { id:'match', label:'客戶配對', sections:[sections[5]], help:'依地區、月份與完整行程內容搜尋合適團體。' },
+    { id:'database', label:'行程資料庫', sections:[sections[6]], help:'同步、搜尋、匯入與備份行程資料。' },
+    { id:'crm', label:'客戶 CRM', sections:[crmSection], help:'記錄客戶喜好與避開條件，快速檢查行程適配度。' },
+    { id:'enterprise', label:'企業福委', sections:[enterpriseSection], help:'一次選取多個行程，產生企業戶專用的提案電子郵件。' },
+    { id:'assistant', label:'搜尋助手', sections:[assistantSection], help:'用一句話搜尋指定月份與景點，勾選行程後產生 LINE 社群文案。' },
+    { id:'word', label:'行程 Word', sections:[wordSection], help:'建立可編輯的圖文行程表，將景點圖片直接嵌入 Word 文件。' }
   ];
 
+  sections[4].hidden = true; // Keep internal validation targets available without exposing a workflow step.
   const rawTextSection = sections[1];
   if (rawTextSection) {
     rawTextSection.classList.add('raw-text-advanced','raw-text-collapsed');
@@ -65,12 +65,12 @@
   panel.parentElement.insertBefore(workspace,panel);workspace.append(nav,main);main.append(toolbar,panel,actions);document.body.appendChild(mobileNav);panel.dataset.workspaceReady='true';
 
   let current=0;const desktopButtons=[],mobileButtons=[];
-  function buttonFor(view,compact){const button=document.createElement('button');button.type='button';button.dataset.view=view.id;button.innerHTML='<span class="nav-step">'+view.icon+'</span><span>'+view.label+'</span>';if(compact)button.setAttribute('aria-label',view.label);return button}
-  views.forEach(view=>{const desktop=buttonFor(view,false),mobile=buttonFor(view,true);desktopButtons.push(desktop);mobileButtons.push(mobile);nav.appendChild(desktop);mobileNav.appendChild(mobile)});
+  function buttonFor(view,compact,index){const button=document.createElement('button');button.type='button';button.dataset.view=view.id;button.innerHTML='<span class="nav-step">'+(index+1)+'</span><span>'+view.label+'</span>';if(compact)button.setAttribute('aria-label',view.label);return button}
+  views.forEach((view,index)=>{const desktop=buttonFor(view,false,index),mobile=buttonFor(view,true,index);desktopButtons.push(desktop);mobileButtons.push(mobile);nav.appendChild(desktop);mobileNav.appendChild(mobile)});
   function navigateFromButton(event){const button=event.target.closest('button[data-view]');if(!button||!event.currentTarget.contains(button))return;const index=views.findIndex(view=>view.id===button.dataset.view);if(index>=0)showView(index)}
   nav.addEventListener('click',navigateFromButton);mobileNav.addEventListener('click',navigateFromButton);
   function showView(index,updateHash=true){current=Math.max(0,Math.min(index,views.length-1));sections.forEach(section=>section.classList.remove('workspace-visible'));views[current].sections.forEach(section=>section.classList.add('workspace-visible'));[...desktopButtons,...mobileButtons].forEach(button=>{const active=button.dataset.view===views[current].id;button.classList.toggle('active',active);button.setAttribute('aria-current',active?'page':'false')});document.getElementById('workspaceTitle').textContent=views[current].label;document.getElementById('workspaceHelp').textContent=views[current].help;document.getElementById('workspaceProgress').textContent=(current+1)+' / '+views.length;document.getElementById('workspacePrev').disabled=current===0;document.getElementById('workspaceNext').textContent=current===views.length-1?'回到開始':'下一步 →';if(updateHash)history.replaceState(null,'','#'+views[current].id);window.scrollTo({top:0,behavior:'smooth'})}
-  document.getElementById('workspacePrev').addEventListener('click',()=>showView(current-1));document.getElementById('workspaceNext').addEventListener('click',()=>showView(current===views.length-1?0:current+1));const hashIndex=views.findIndex(view=>'#'+view.id===location.hash);showView(hashIndex>=0?hashIndex:0,false);
+  document.getElementById('workspacePrev').addEventListener('click',()=>showView(current-1));document.getElementById('workspaceNext').addEventListener('click',()=>showView(current===views.length-1?0:current+1));const hashIndex=views.findIndex(view=>'#'+view.id===location.hash);if(location.hash==='#check')showView(2);else showView(hashIndex>=0?hashIndex:0,false);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install);
   else install();
