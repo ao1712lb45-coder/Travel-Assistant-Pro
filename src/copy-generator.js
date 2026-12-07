@@ -75,6 +75,22 @@
   ].map(([opening, body, closing]) => ({ opening, body, closing }));
   const clean = value => String(value || '').trim();
   const valid = value => value && !/官網目前未顯示|未辨識|待確認/.test(value);
+  function marketingItineraryUrl(sourceUrl, tourCode) {
+    const normalize = value => {
+      const code = String(value || '').trim().toUpperCase();
+      return /^[A-Z0-9]{8,24}$/.test(code) ? code : '';
+    };
+    let code = '';
+    try {
+      const url = new URL(sourceUrl);
+      if (url.hostname === 'itinerary.ittms.com.tw') code = normalize(url.searchParams.get('travel_no'));
+      if (/^(?:www\.)?besttour\.com\.tw$/.test(url.hostname)) {
+        code = normalize(url.pathname.match(/^\/itinerary\/([^/]+)\/?$/i)?.[1]);
+      }
+    } catch (_) {}
+    code ||= normalize(tourCode);
+    return code ? `https://itinerary.ittms.com.tw/?travel_no=${encodeURIComponent(code)}&agt_no=3004C5` : '';
+  }
   const list = d => (d.highlights || []).filter(Boolean).slice(0, 5);
   const bullets = (d, icon = '•') => list(d).map(x => `${icon} ${x}`).join('\n');
   const contact = d => [d.contact, d.line ? `LINE ${d.line}` : ''].filter(Boolean).join('\n');
@@ -123,7 +139,7 @@
     variantSelect.previousElementSibling.textContent = '文案版型';
     variantSelect.innerHTML = '<option value="auto">每次自動變化</option>' + Array.from({ length: 50 }, (_, i) => `<option value="${i + 1}">版型 ${i + 1}</option>`).join('');
     let counter = 0;
-    const readData = () => ({ url:byId('url').value.trim(), code:byId('code').value.trim(), days:byId('days').value.trim(), title:byId('mainTitle').value.trim(), subtitle:byId('subtitle').value.trim(), price:byId('price').value.trim(), airline:byId('airline').value.trim(), dates:byId('dates').value.trim(), highlights:byId('highlights').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean), contact:byId('contact').value.trim(), line:byId('line').value.trim(), includeDailyPrices:!!byId('includeDailyPricesInCopy')?.checked, departures:globalThis.TravelDailyPrices?.getDepartures()||[] });
+    const readData = () => ({ url:marketingItineraryUrl(byId('url').value,byId('code').value), code:byId('code').value.trim(), days:byId('days').value.trim(), title:byId('mainTitle').value.trim(), subtitle:byId('subtitle').value.trim(), price:byId('price').value.trim(), airline:byId('airline').value.trim(), dates:byId('dates').value.trim(), highlights:byId('highlights').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean), contact:byId('contact').value.trim(), line:byId('line').value.trim(), includeDailyPrices:!!byId('includeDailyPricesInCopy')?.checked, departures:globalThis.TravelDailyPrices?.getDepartures()||[] });
     const render = (advance, target = 'all') => {
       if (advance) {
         counter += 1;
@@ -145,5 +161,5 @@
     render(false);
   }
   if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install(); }
-  return { STYLE_LABELS, COPY_BLUEPRINTS, detectStyle, generateSet };
+  return { STYLE_LABELS, COPY_BLUEPRINTS, detectStyle, generateSet, marketingItineraryUrl };
 });

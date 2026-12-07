@@ -61,11 +61,11 @@
     const heading = section.querySelector('h2');
     if (heading) heading.textContent = '步驟 4｜一鍵產生行銷素材';
     const readData = () => ({
-      url:document.getElementById('url').value.trim(), days:document.getElementById('days').value.trim(), title:document.getElementById('mainTitle').value.trim(), subtitle:document.getElementById('subtitle').value.trim(), price:document.getElementById('price').value.trim(), airline:document.getElementById('airline').value.trim(), dates:document.getElementById('dates').value.trim(), highlights:document.getElementById('highlights').value.split(/\r?\n/).map(clean).filter(Boolean), contact:document.getElementById('contact').value.trim(), line:document.getElementById('line').value.trim(), includeDailyPrices:!!document.getElementById('includeDailyPricesInCopy')?.checked, departures:globalThis.TravelDailyPrices?.getDepartures()||[]
+      url:globalThis.TravelCopyGenerator.marketingItineraryUrl(document.getElementById('url').value,document.getElementById('code').value), days:document.getElementById('days').value.trim(), title:document.getElementById('mainTitle').value.trim(), subtitle:document.getElementById('subtitle').value.trim(), price:document.getElementById('price').value.trim(), airline:document.getElementById('airline').value.trim(), dates:document.getElementById('dates').value.trim(), highlights:document.getElementById('highlights').value.split(/\r?\n/).map(clean).filter(Boolean), contact:document.getElementById('contact').value.trim(), line:document.getElementById('line').value.trim(), includeDailyPrices:!!document.getElementById('includeDailyPricesInCopy')?.checked, departures:globalThis.TravelDailyPrices?.getDepartures()||[]
     });
     const render = () => { const result = generateExtendedSet(readData()); outputs.forEach(([id]) => { document.getElementById(id).value = result[id.replace('Out', '')]; }); };
     generate.addEventListener('click', render);
-    ['url','days','mainTitle','subtitle','price','airline','dates','highlights','contact','line','includeDailyPricesInCopy'].forEach(id => document.getElementById(id)?.addEventListener('input', render));
+    ['url','code','days','mainTitle','subtitle','price','airline','dates','highlights','contact','line','includeDailyPricesInCopy'].forEach(id => document.getElementById(id)?.addEventListener('input', render));
     tabs.addEventListener('click', event => {
       const button = event.target.closest('[data-tab]'); if (!button) return;
       section.querySelectorAll('.tab').forEach(item => item.classList.toggle('active', item === button));
