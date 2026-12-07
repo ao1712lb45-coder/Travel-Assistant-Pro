@@ -31,13 +31,17 @@
   const DESTINATION_ALIASES={
     '東北':['東北','仙台','青森','秋田','山形','岩手','福島','藏王','奧入瀨','十和田','銀山溫泉','SDJ','AOJ','AXT','HNA'],
     '北海道':['北海道','札幌','函館','旭川','小樽','富良野','美瑛','SPK','CTS','HKD','AKJ'],
-    '北陸':['北陸','富山','金澤','金沢','立山','黑部','白川鄉','合掌村','TOY','KMQ'],
+    '北陸':['北陸','富山','金澤','金沢','立山','黑部','白川鄉','合掌村','名古屋','TOY','KMQ','NGO'],
+    '東京':['東京','關東','富士山','河口湖','箱根','TYO','NRT','HND'],
+    '關東':['關東','東京','富士山','河口湖','箱根','TYO','NRT','HND'],
+    '福岡':['福岡','熊本','博多','FUK','KMJ'],
     '關西':['關西','大阪','京都','奈良','神戶','和歌山','OSA','KIX','UKB'],
     '九州':['九州','福岡','熊本','鹿兒島','宮崎','長崎','大分','FUK','KMJ','KOJ'],
     '沖繩':['沖繩','琉球','那霸','OKA'],
     '越南':['越南','河內','峴港','富國島','胡志明','胡志明市','芽莊','下龍灣','沙壩','中越','北越','南越','HAN','DAD','PQC','SGN','CXR'],
     '泰國':['泰國','曼谷','清邁','清萊','普吉島','蘇美島','芭達雅','華欣','考艾','大城','喀比','甲米','皮皮島','BKK','CNX','CEI','HKT','USM','KBV']
   };
+  const JAPAN_LIVE_REGIONS=new Set(['東北','北海道','北陸','關西','關東','東京','九州','福岡','沖繩']);
   function monthSequence(start,end){const months=[];let current=start;for(let count=0;count<12&&current;count++){months.push(current);if(current===end)break;current=current===12?1:current+1}return months}
   const iso=(year,month,day)=>`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
   function explicitDateRange(source,now,preferredYear){
@@ -110,7 +114,7 @@
   function searchTrips(trips,request){const keyword=clean(request.keyword).toLowerCase(),months=(request.months&&request.months.length?request.months:request.month?[request.month]:[]).map(Number),dayRange=request.dayRange||[],dateRange=request.dateRange||[],minPrice=Number(request.minPrice)||0,maxPrice=Number(request.maxPrice)||0,filtered=(trips||[]).filter(trip=>{if(isSoldOut(trip))return false;const text=tripText(trip);if(keyword){const aliases=DESTINATION_ALIASES[request.keyword]||[],keywordMatch=keyword==='歐洲'?EUROPE_TERMS.some(term=>text.includes(term.toLowerCase())):aliases.length?aliases.some(term=>text.includes(term.toLowerCase())):text.includes(keyword);if(!keywordMatch)return false}if(request.guaranteedAvailable&&(!(trip.guaranteedDeparture===true||clean(trip.travelStatus)==='1')||Number(trip.seats)<=0))return false;if(request.departureCity&&!matchesDeparture(trip.departureCity,request.departureCity))return false;const price=moneyValue(trip.price);if((minPrice||maxPrice)&&!price)return false;if(minPrice&&price<minPrice)return false;if(maxPrice&&price>maxPrice)return false;const dates=tripDates(trip);if(request.year&&dates.length&&!dates.some(date=>date.year===request.year))return false;if(months.length&&dates.length&&!dates.some(date=>(!request.year||date.year===request.year)&&months.includes(date.month)))return false;if(dayRange.length&&dates.length&&!dates.some(date=>(!request.year||date.year===request.year)&&(!months.length||months.includes(date.month))&&date.day>=dayRange[0]&&date.day<=dayRange[1]))return false;if(dateRange.length&&dates.length&&!dates.some(date=>{const value=`${date.year}-${String(date.month).padStart(2,'0')}-${String(date.day).padStart(2,'0')}`;return value>=dateRange[0]&&value<=dateRange[1]}))return false;return true});return mergeProducts(filtered).sort((a,b)=>clean(a.dates).localeCompare(clean(b.dates))).slice(0,100)}
   function officialSnapshot(cached,fresh){const saved=new Map((cached||[]).map(trip=>[clean(trip.code).toUpperCase(),trip]));return (fresh||[]).map(trip=>{const code=clean(trip.code).toUpperCase();return {...(saved.get(code)||{}),...trip,code}})}
   function officialSearchPlan(request,now=new Date()){
-    const keywords=request.keyword==='歐洲'?['歐洲','德瑞法','義大利','北歐','東歐','南歐','西班牙']:request.keyword==='日本'?['日本','東京','關東','北海道','東北','關西','九州','沖繩','北陸','中部','四國']:request.keyword==='關西'?DESTINATION_ALIASES['關西'].filter(term=>!(/^[A-Z]{3}$/.test(term))):request.keyword?[request.keyword]:ALL_OFFICIAL_REGIONS;
+    const keywords=request.keyword==='歐洲'?['歐洲','德瑞法','義大利','北歐','東歐','南歐','西班牙']:request.keyword==='日本'?['日本','東京','關東','北海道','東北','關西','九州','沖繩','北陸','中部','四國']:JAPAN_LIVE_REGIONS.has(request.keyword)?DESTINATION_ALIASES[request.keyword].filter(term=>!(/^[A-Z]{3}$/.test(term))):request.keyword?[request.keyword]:ALL_OFFICIAL_REGIONS;
     let dateFrom=(request.dateRange||[])[0]||'',dateTo=(request.dateRange||[])[1]||dateFrom;
     const months=(request.months||[]).map(Number).filter(Boolean);
     if(!dateFrom&&months.length){const first=months[0],last=months[months.length-1],startYear=request.year||now.getFullYear()+(first<now.getMonth()+1?1:0),endYear=last<first?startYear+1:startYear;dateFrom=`${startYear}-${String(first).padStart(2,'0')}-01`;dateTo=`${endYear}-${String(last).padStart(2,'0')}-${new Date(endYear,last,0).getDate()}`}
