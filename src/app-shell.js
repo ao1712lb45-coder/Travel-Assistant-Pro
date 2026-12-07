@@ -16,7 +16,7 @@
     { id:'start', label:'匯入行程', sections:sections.slice(0,2), help:'輸入團號或網址，自動抓取並解析官方行程。' },
     { id:'trip', label:'確認行程', sections:[sections[2]], help:'確認名稱、價格、日期、航空公司與行程亮點。' },
     { id:'copy', label:'行銷素材', sections:[sections[3]], help:'一鍵產生 LINE、Facebook、Threads、EDM、福委提案與短影音腳本。' },
-    { id:'match', label:'客戶配對', sections:[sections[5]], help:'依地區、月份與完整行程內容搜尋合適團體。' },
+    { id:'match', label:'景點搜尋', sections:[sections[5]], help:'依地區和景點搜尋行程，並查看符合的每日內容。' },
     { id:'database', label:'行程資料庫', sections:[sections[6]], help:'同步、搜尋、匯入與備份行程資料。' },
     { id:'crm', label:'客戶 CRM', sections:[crmSection], help:'記錄客戶喜好與避開條件，快速檢查行程適配度。' },
     { id:'enterprise', label:'企業福委', sections:[enterpriseSection], help:'一次選取多個行程，產生企業戶專用的提案電子郵件。' },

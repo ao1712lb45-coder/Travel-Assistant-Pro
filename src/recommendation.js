@@ -259,16 +259,6 @@
   const $ = id => document.getElementById(id);
   const button = $('runMatch');
   if (!button) return;
-  const keywordInput = $('matchKeywords');
-  if (keywordInput && !$('matchAirline')) keywordInput.insertAdjacentHTML('afterend', `<label style="margin-top:10px">航空公司或代碼（選填）</label><input id="matchAirline" placeholder="例如：BX、BR、CI，或釜山航空、長榮航空">`);
-  if (keywordInput && !$('advancedMatchFilters')) keywordInput.insertAdjacentHTML('afterend', `<details id="advancedMatchFilters" style="margin-top:10px" class="hint"><summary style="cursor:pointer;font-weight:800">更多篩選條件</summary><div class="grid3" style="margin-top:10px"><div><label>至少剩餘機位</label><input id="matchMinSeats" type="number" min="0" placeholder="例如 4"></div><div><label>行程天數</label><input id="matchDays" type="number" min="1" max="30" placeholder="例如 5"></div></div><div class="grid2" style="margin-top:10px"><div><label>出發機場</label><select id="matchAirport"><option value="">不限</option><option>桃園</option><option>台中</option><option>高雄</option></select></div><div><label>排序</label><select id="matchSort"><option value="score">符合度優先</option><option value="price">價格低到高</option><option value="date">出發日優先</option></select></div></div><div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px"><label style="font-weight:400"><input id="matchAvoidLowCost" type="checkbox" style="width:auto"> 排除廉航</label><label style="font-weight:400"><input id="matchAvoidShopping" type="checkbox" style="width:auto"> 排除購物站</label><label style="font-weight:400"><input id="matchAvoidRedEye" type="checkbox" style="width:auto"> 排除紅眼航班</label></div></details>`);
-  const monthSelect = $('matchMonth');
-  if (monthSelect) {
-    monthSelect.style.display = 'none';
-    if (!$('matchMonths')) monthSelect.insertAdjacentHTML('afterend', `<div id="matchMonths" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">${Array.from({length:12},(_,index)=>`<label style="font-weight:400;font-size:12px"><input class="matchMonthChoice" type="checkbox" value="${index+1}" style="width:auto"> ${index+1}月</label>`).join('')}<span class="small" style="width:100%">未勾選任何月份＝不限月份</span></div>`);
-  }
-  if (keywordInput && !$('matchWeekdays')) keywordInput.insertAdjacentHTML('afterend', `<div id="matchWeekdays" style="margin-top:10px"><label>每週出發日</label><div class="hint" style="padding:8px;display:flex;gap:14px;flex-wrap:wrap">${[['一',1],['二',2],['三',3],['四',4],['五',5],['六',6],['日',0]].map(([label,value])=>`<label style="font-weight:400"><input class="matchWeekday" type="checkbox" value="${value}" checked style="width:auto"> 週${label}</label>`).join('')}</div></div>`);
-
   function localDate(date) {
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -470,8 +460,9 @@
     const status = $('matchStatus'); status.className = 'status show warn'; status.textContent = '正在比對行程名稱、景點特色與官網關鍵字…';
     let trips = [];
     trips = global.TravelTripStorage.read();
-    let customerRequest = {}; try { customerRequest=JSON.parse(button.dataset.customerRequest||'{}'); } catch (_) {}
     const keywordWords = contentKeywords($('matchKeywords').value);
+    const destination = $('matchDestination').value.trim();
+    if (!destination && !keywordWords.length) { status.textContent = '請輸入地區或景點。'; button.disabled = false; button.textContent = '深入搜尋'; return; }
     const contentWords = [...new Set(keywordWords.flatMap(expandKeyword))];
     let officialCount = 0, officialError = '';
     if (keywordWords.length) {
@@ -491,14 +482,7 @@
         if (typeof global.renderDb === 'function') global.renderDb();
       } catch (error) { officialError = error.message; }
     }
-    const selectedMonths=[...document.querySelectorAll('.matchMonthChoice:checked')].map(input=>Number(input.value));
-    const exactNeeds = { notBefore:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()), people:$('matchPeople').value, destination:$('matchDestination').value, airline:$('matchAirline').value,
-      weekdays:[...document.querySelectorAll('.matchWeekday:checked')].map(input=>Number(input.value)),
-      minSeats:$('matchMinSeats').value,
-      month:selectedMonths.length ? selectedMonths : $('matchMonth').value, year:customerRequest.requestedYear, keywords:keywordWords.join('、'),
-      days:$('matchDays').value || customerRequest.days, minDays:customerRequest.minDays, maxDays:customerRequest.maxDays,
-      departureAirport:$('matchAirport').value || (customerRequest.airports||[])[0], dateFrom:(customerRequest.dates||[])[0], dateTo:(customerRequest.dates||[])[1]||(customerRequest.dates||[])[0], sortBy:$('matchSort').value,
-      avoidLowCost:$('matchAvoidLowCost').checked || (customerRequest.preferences||[]).includes('不要廉航'), avoidShopping:$('matchAvoidShopping').checked || (customerRequest.preferences||[]).includes('不要購物站'), avoidRedEye:$('matchAvoidRedEye').checked };
+    const exactNeeds = { notBefore:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()), destination, keywords:keywordWords.join('、') };
     let contentChecked = 0, candidateCount = 0, contentIncomplete = false;
     if (contentWords.length) {
       const candidates = trips.filter(trip => trip.code && basicMatches(trip, exactNeeds));
@@ -535,38 +519,25 @@
         } catch (error) { contentIncomplete = true; officialError = officialError || error.message; }
       }
     }
-    let results = rankTrips(trips, exactNeeds), relaxed = '';
-    if (!results.length) {
-      const alternatives = [
-        ...((customerRequest.alternatives||[]).map(destination=>[{...exactNeeds,destination},`已放寬：改用備選目的地 ${destination}`])),
-        [{...exactNeeds, dateFrom:'',dateTo:''}, '已放寬：指定日期範圍'],
-        [{...exactNeeds, month:''}, '已放寬：出發月份'],
-        [{...exactNeeds, departureAirport:''}, '已放寬：出發機場'],
-        [{...exactNeeds, days:''}, '已放寬：旅遊天數']
-      ];
-      for (const [needs,label] of alternatives) { const found=rankTrips(trips,needs); if(found.length){results=found.map(item=>({...item,relaxation:label}));relaxed=label;break;} }
-    }
+    const results = rankTrips(trips, exactNeeds);
     const box = $('matchResults'); box.innerHTML = '';
     status.className = 'status show ' + (results.length ? 'ok' : 'warn');
-    status.textContent = results.length ? `${relaxed?`沒有完全符合的商品；${relaxed}後，`:''}找到 ${results.length} 個行程。${contentChecked ? ` 已檢查 ${contentChecked} 團的完整每日行程。` : ''}${officialCount ? ` 官網另補充 ${officialCount} 筆搜尋結果。` : ''}` : (officialError ? `官網搜尋未完成：${officialError}；本機資料庫也沒有符合全部條件的行程。` : `${contentChecked<candidateCount||contentIncomplete?'已查範圍內未找到符合條件的行程。':'沒有符合條件的行程。'}${contentChecked ? `已檢查 ${contentChecked} 團完整內容。` : '請先從行程資料庫同步目的地行程，再搜尋內容。'}`);
-    if (contentChecked < candidateCount || contentIncomplete) status.textContent += ` 全文檢查：${contentChecked}／${candidateCount} 團；${candidateCount>CONTENT_SCAN_LIMIT?`每次最多檢查 ${CONTENT_SCAN_LIMIT.toLocaleString('en-US')} 團，可縮小日期或地區。`:''}${contentIncomplete?'部分官網全文未能讀取。':''}`;
-    if (customerRequest.travelType && customerRequest.travelType !== '跟團') status.textContent += ` 注意：目前官方資料來源以團體行程為主，「${customerRequest.travelType}」商品需至外部訂房／機票系統人工確認。`;
+    status.textContent = results.length ? `找到 ${results.length} 個行程。${contentChecked ? ` 已檢查 ${contentChecked} 團的完整每日行程。` : ''}${officialCount ? ` 官網另補充 ${officialCount} 筆搜尋結果。` : ''}` : (officialError ? `官網搜尋未完成：${officialError}；本機資料庫也沒有符合全部條件的行程。` : `${contentChecked<candidateCount||contentIncomplete?'已查範圍內未找到符合條件的行程。':'沒有符合條件的行程。'}${contentChecked ? `已檢查 ${contentChecked} 團完整內容。` : '請先從行程資料庫同步目的地行程，再搜尋內容。'}`);
+    if (contentChecked < candidateCount || contentIncomplete) status.textContent += ` 全文檢查：${contentChecked}／${candidateCount} 團；${candidateCount>CONTENT_SCAN_LIMIT?`每次最多檢查 ${CONTENT_SCAN_LIMIT.toLocaleString('en-US')} 團，可指定較小的地區。`:''}${contentIncomplete?'部分官網全文未能讀取。':''}`;
     results.forEach((item, index) => {
       const card = document.createElement('div'); card.className = 'hint'; card.dataset.matchIndex=String(index);
       card.style.borderLeft = index < 3 ? '5px solid #d92d45' : '1px solid #e6ebf2';
       const contentProof = (item.trip.contentMatches || []).slice(0, 2).map(match => `<div style="margin-top:7px;padding:7px 9px;background:#fff7ed;border-radius:7px;color:#7a3e00"><b>第 ${match.day || '?'} 天${match.date ? `（${match.date}）` : ''}</b>｜${match.excerpt}</div>`).join('');
       card.innerHTML = `<strong>${index + 1}. ${item.trip.code ? item.trip.code + '｜' : ''}${item.trip.title || item.trip.mainTitle || '未命名行程'}</strong>
         <div style="margin-top:6px">${item.trip.airline || '航空待確認'}｜${item.trip.dates || '日期待確認'}</div>
-        <div style="margin-top:4px">每人：${item.price ? item.price.toLocaleString('zh-TW') + ' 元起' : '價格待確認'}${item.total ? `｜${item.people} 人預估 ${item.total.toLocaleString('zh-TW')} 元起` : ''}</div>
-        <div style="margin-top:6px;color:#087a55">推薦原因：${item.reasons.join('；')}</div>
-        ${item.relaxation?`<div style="margin-top:6px;color:#a85b00"><b>替代方案：${item.relaxation}</b></div>`:''}
+        <div style="margin-top:4px">每人：${item.price ? item.price.toLocaleString('zh-TW') + ' 元起' : '價格待確認'}</div>
+        <div style="margin-top:6px;color:#087a55">符合條件：${item.reasons.join('；')}</div>
         ${contentProof}
-        <div style="margin-top:5px;color:#a85b00">⚠️ 實際售價與 ${item.people} 人機位需回官網確認</div>
+        <div style="margin-top:5px;color:#a85b00">⚠️ 實際售價與機位需回官網確認</div>
         <div style="margin-top:5px;color:#667085">資料來源：${item.trip.source || '待人工確認'}｜最後更新：${item.trip.lastChecked || item.trip.updated || '待人工確認'}</div>
         ${item.trip.url ? `<div style="margin-top:7px"><a href="${item.trip.url}" target="_blank" rel="noopener">開啟官網行程</a></div>` : ''}`;
       box.appendChild(card);
     });
-    document.dispatchEvent(new CustomEvent('travel:match-results',{detail:results}));
     button.disabled = false; button.textContent = '深入搜尋';
   });
 })(typeof window !== 'undefined' ? window : globalThis);
