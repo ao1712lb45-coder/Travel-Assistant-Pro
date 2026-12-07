@@ -114,3 +114,11 @@ test('ordinary search hides sold-out departures but keeps available and unknown-
   {code:'KMJ05JX270209WE',title:'熊愛九州踏雪五日',dates:'2027/02/09',seats:0},
   {code:'TYO05JX270209AA',title:'東京五日',dates:'2027/02/09'}
 ];assert.deepEqual(searchTrips(trips,{keyword:'',dateRange:['2027-02-08','2027-02-09']}).flatMap(trip=>trip.departures.map(item=>item.code)),['KMJ05JX270208WE','TYO05JX270209AA'])});
+test('Kansai live plan explicitly searches Kyoto and keeps Kyoto departures',()=>{
+  const request=parseSearchRequest('4/2-4/3 關西',new Date(2026,11,7));
+  const plan=officialSearchPlan(request);
+  assert.ok(plan.keywords.includes('京都'));
+  assert.equal(plan.dateFrom,'2027-04-02');
+  const trip={code:'OSA05AK270402A',title:'激省海京都５日',dates:'2027/04/02',price:35888,seats:11};
+  assert.equal(searchTrips([trip],request)[0]?.code,trip.code);
+});
