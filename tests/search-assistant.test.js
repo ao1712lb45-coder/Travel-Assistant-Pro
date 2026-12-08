@@ -155,3 +155,18 @@ test('European and Central Asian regions search and match country-only titles',(
     assert.deepEqual(searchTrips([trip,wrong],request).map(x=>x.code),[trip.code]);
   }
 });
+test('duration and party size filter each departure before combining results',()=>{
+  const request={...parseSearchRequest('2/1-2/5 關西',new Date(2026,11,8)),tripDays:[5,7,8],minSeats:12};
+  const trip={code:'OSA05BR270201A',title:'關西五日',dates:'2027/02/01,2027/02/02',price:30000,seats:6,departures:[
+    {code:'OSA05BR270201A',date:'2027/02/01',seats:6,price:30000},
+    {code:'OSA05BR270202A',date:'2027/02/02',seats:12,price:35000},
+    {code:'OSA05BR270206A',date:'2027/02/06',seats:20,price:28000}
+  ]};
+  const other={code:'OSA06BR270203B',title:'關西六日',dates:'2027/02/03',seats:20};
+  const [found]=searchTrips([trip,other],request);
+  assert.deepEqual(searchTrips([trip,other],request).map(x=>x.code),['OSA05BR270202A']);
+  assert.deepEqual(found.departures.map(x=>x.seats),[12]);
+  assert.equal(searchTrips([trip],{...request,minSeats:13}).length,0);
+  assert.equal(searchTrips([trip],{...request,guaranteedAvailable:true}).length,0);
+  assert.equal(searchTrips([other],{...request,tripDays:[]}).length,1);
+});
