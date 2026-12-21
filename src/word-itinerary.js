@@ -60,17 +60,21 @@ function install(){if(typeof document==='undefined'||document.getElementById('wo
     event.preventDefault();event.stopImmediatePropagation();
     const dayIndex=Number(button.dataset.day),itemIndex=Number(button.dataset.attraction),item=state.days[dayIndex]?.attractions[itemIndex],query=String(item?.name||'').trim();
     if(!query){show('請先輸入部分景點名稱，例如「綠山國家」。','warn');return}
-    const database=root.TravelTripStorage?.read?.()||[],codes=catalogCandidates(database,query,300);
+    const database=root.TravelTripStorage?.read?.()||[],codes=[...new Set(catalogCandidates(database,query,1000))];
     if(!codes.length){show(`行程資料庫找不到包含「${query}」的行程，請先同步相關地區行程。`,'warn');return}
     const original=button.textContent;button.disabled=true;button.textContent='資料庫查找中…';
     try{
-      let checked=0,allResults=[],foundBatch=-1;
-      for(let offset=0;offset<codes.length;offset+=50){
-        button.textContent=`資料庫查找中… ${Math.min(offset+50,codes.length)}/${codes.length}`;
+      let checked=0,allResults=[],foundBatch=-1,limit=Math.min(300,codes.length);
+      for(let offset=0;offset<limit;offset+=50){
+        button.textContent=`資料庫查找中… ${Math.min(offset+50,limit)}/${limit}`;
         const params=new URLSearchParams({codes:codes.slice(offset,offset+50).join(','),keywords:query}),response=await fetch('/api/besttour/content-search?'+params),payload=await response.json();
         if(!response.ok||!payload.ok)throw Error(payload.error?.message||'景點資料查詢失敗');
         checked+=payload.data.checked||Math.min(50,codes.length-offset);allResults.push(...(payload.data.results||[]));
         if(attractionChoices(allResults,query).some(choice=>choice.source==='view'&&choice.description&&choice.imageUrl)){if(foundBatch<0)foundBatch=offset;else if(offset>=foundBatch+50)break}
+        if(offset+50>=limit&&limit<codes.length&&foundBatch<0){
+          limit=codes.length;
+          show(`前 ${checked} 團未找到完整景點圖文，接續搜尋，最多 ${limit} 團…`,'warn');
+        }
       }
       const choices=attractionChoices(allResults,query);
       if(!choices.length){show(`已分批檢查 ${checked} 團，找不到「${query}」的完整景點資料。`,'warn');return}
