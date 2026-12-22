@@ -50,7 +50,7 @@ function install(){
      try{
        const data=await json('/api/asia-import/status?wait=1');
        if(data.total){
-         byId('asiaImportStatus').textContent='亞洲景點建庫（不含中國）｜已查 '+data.checked+' / '+data.total+' 團，新增 '+data.added+' 份圖文，待重試 '+data.retry+' 團。'+(data.error||'');
+         byId('asiaImportStatus').textContent='亞洲景點建庫（不含中國）｜已查 '+data.checked+' / '+data.total+' 團，新增 '+data.added+' 份圖文，待重試 '+data.retry+' 團，無法取得 '+(data.unavailable||0)+' 團。'+(data.error||'');
          if(!data.pending)return;
          if(data.running)delay=1500;
        }

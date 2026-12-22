@@ -41,11 +41,12 @@ async function runAsia({drive,fetchImpl,loadTrips,schedule,image,progress,open=o
     state={version:1,rows,done:{},retry:{},seen:{},added:0,existing:0,skipped:0};
     await writer.checkpoint(state);
   }
-  let complete=Object.keys(state.done).length;
-  const report=()=>progress({total:state.rows.length,checked:complete,added:state.added,existing:state.existing,
+  state.attempts??={};state.unavailable??={};
+  let complete=Object.keys(state.done).length+Object.keys(state.unavailable).length;
+  const report=()=>progress({total:state.rows.length,checked:Object.keys(state.done).length,unavailable:Object.keys(state.unavailable).length,added:state.added,existing:state.existing,
     skipped:state.skipped,retry:Object.keys(state.retry).length,pending:state.rows.length-complete});
   report();
-  const todo=state.rows.filter(x=>!state.done[x.code]&&!(state.retry[x.code]>now.getTime())).slice(0,limit);
+  const todo=state.rows.filter(x=>!state.done[x.code]&&!state.unavailable[x.code]&&!(state.retry[x.code]>now.getTime())).slice(0,limit);
   const start=Date.now();
   for(let i=0;i<todo.length;i+=4){
     const batch=todo.slice(i,i+4);
@@ -74,13 +75,18 @@ async function runAsia({drive,fetchImpl,loadTrips,schedule,image,progress,open=o
           }
         }
       }
-      if(failed)state.retry[trip.code]=Date.now()+3600000;
+      if(failed){
+        state.attempts[trip.code]=(state.attempts[trip.code]||0)+1;
+        if(state.attempts[trip.code]>=3){
+          state.unavailable[trip.code]=1;delete state.retry[trip.code];complete++;
+        }else state.retry[trip.code]=Date.now()+3600000;
+      }
       else{state.done[trip.code]=1;complete++;delete state.retry[trip.code]}
       report();
     }
     await writer.checkpoint(state);
     if(Date.now()-start>240000||results.every(r=>r.status==='rejected'))break;
   }
-  return {pending:state.rows.length-complete,ready:state.rows.some(x=>!state.done[x.code]&&!state.retry[x.code])};
+  return {pending:state.rows.length-complete,ready:state.rows.some(x=>!state.done[x.code]&&!state.unavailable[x.code]&&!state.retry[x.code])};
 }
 module.exports={asiaRegion,candidates,runAsia};
