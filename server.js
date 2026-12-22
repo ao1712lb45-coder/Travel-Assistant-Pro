@@ -6,7 +6,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const dns = require('node:dns');
 const googleDrive = require('./google-drive-store');
-const {openLibrary}=require('./word-cloud');
+const {openLibrary,openSpotWriter}=require('./word-cloud');
+const {syncSpots}=require('./spot-sync');
 const catalog=require('./src/cloud-database');
 
 // Render can resolve Besttour's API to an IPv6 route that never completes.
@@ -438,13 +439,62 @@ function commitCatalog(drive,fetchImpl,input,baseId){
   backupQueue=task.catch(()=>{});
   return task;
 }
+const spotJobs=new WeakMap();
+function queueSpots(drive,fetchImpl,trips,previous){
+  let job=spotJobs.get(drive);
+  if(!job){job={running:false,summary:null};spotJobs.set(drive,job)}
+  if(job.running){
+    job.next={trips,previous};
+    return job.promise;
+  }
+  job.running=true;
+  job.summary=null;
+  job.promise=(async()=>{
+    try{
+      let batch={trips,previous};
+      while(batch){
+        job.next=null;
+        const writer=await openSpotWriter(drive,fetchImpl);
+        const options={writer,...batch,schedule:code=>fetchItinerarySchedule(code,fetchImpl),
+          image:url=>fetchItineraryImage(url,fetchImpl)};
+        const totals={checked:0,added:0,existing:0,failed:0,skipped:0};
+        const report=stats=>{
+          job.summary={...stats};
+          for(const key in totals)job.summary[key]+=totals[key];
+        };
+        const start=Date.now();
+        for(let pass=0;pass<10;pass++){
+          const result=await syncSpots({...options,progress:report});
+          report(result);
+          if(job.next||!result.more||Date.now()-start>240000||result.failed>=5)break;
+          for(const key in totals)totals[key]+=result[key];
+        }
+        batch=job.next;
+      }
+    }catch{
+      job.summary={...job.summary,error:'景點更新未完成，下次同步會再試。行程備份不受影響。'};
+    }finally{
+      job.running=false;job.next=null;
+    }
+    return job.summary;
+  })();
+  return job.promise;
+}
+function spotStatus(drive){
+  const job=spotJobs.get(drive);
+  return {running:!!job?.running,summary:job?.summary||null};
+}
 async function refreshDriveCatalog(drive=googleDrive.driveConfig(),fetchImpl=fetch,now=new Date()){
   if(!drive.configured)return{skipped:true,reason:'Google Drive 尚未完成設定'};
   const backups=await googleDrive.listBackups(drive,fetchImpl),latest=backups[0]?await googleDrive.readBackup(drive,backups[0].id,fetchImpl):{trips:[],clients:[]},official=await fetchBackgroundCatalog(fetchImpl,now),byCode=new Map((latest.trips||[]).map(trip=>[String(trip.code||'').toUpperCase(),trip]));
-  let added=0,updated=0;for(const trip of official.trips){const code=String(trip.code||'').toUpperCase(),old=byCode.get(code);if(!old)added++;else if(['title','mainTitle','price','dates','seats','travelStatus','guaranteedDeparture','promotions','destination','departureCity'].some(key=>String(old[key]??'')!==String(trip[key]??''))){updated++;}else continue;byCode.set(code,{...(old||{}),...trip,code,updated:new Date(now).toISOString()})}
-  if(!added&&!updated)return{skipped:false,added,updated,officialCount:official.trips.length,totalTrips:byCode.size,range:official.range,unchanged:true};
+  let added=0,updated=0;for(const trip of official.trips){const code=String(trip.code||'').toUpperCase(),old=byCode.get(code);if(!old)added++;else if(['title','mainTitle','days','price','dates','seats','travelStatus','guaranteedDeparture','promotions','destination','departureCity'].some(key=>String(old[key]??'')!==String(trip[key]??''))){updated++;}else continue;byCode.set(code,{...(old||{}),...trip,code,updated:new Date(now).toISOString()})}
+  if(!added&&!updated){
+    const spots=await queueSpots(drive,fetchImpl,[...byCode.values()],async()=>latest.trips);
+    return{skipped:false,added,updated,officialCount:official.trips.length,totalTrips:byCode.size,range:official.range,unchanged:true,spots};
+  }
   const backup=await commitCatalog(drive,fetchImpl,{trips:catalog.activeTrips([...byCode.values()],now),clients:latest.clients||[],deletedClients:latest.deletedClients||{}},backups[0]?.id||''),retention=backup.retention;
-  return{skipped:false,added,updated,officialCount:official.trips.length,totalTrips:byCode.size,clientCount:Array.isArray(latest.clients)?latest.clients.length:0,range:official.range,backupId:backup.id,retention};
+  const spots=await queueSpots(drive,fetchImpl,[...byCode.values()],async()=>latest.trips);
+  return{skipped:false,added,updated,officialCount:official.trips.length,totalTrips:byCode.size,clientCount:Array.isArray(latest.clients)?latest.clients.length:0,range:official.range,backupId:backup.id,retention,spots};
 }
 function startBackgroundCatalogRefresh(options={}){
   const drive=options.drive||googleDrive.driveConfig(),fetchImpl=options.fetchImpl||fetch,intervalMs=Number(options.intervalMs)||BACKGROUND_REFRESH_INTERVAL_MS,initialDelayMs=options.initialDelayMs==null?60_000:Number(options.initialDelayMs);let running=false,lastResult=null,lastError='';
@@ -498,6 +548,20 @@ function createServer(options = {}) {
         const html=`<!doctype html><meta charset="utf-8"><title>Google Drive 授權完成</title><style>body{font-family:system-ui;max-width:760px;margin:60px auto;padding:24px}code{display:block;word-break:break-all;background:#eef6f5;padding:16px;border-radius:10px}b{color:#087a70}</style><h1>Google Drive 授權成功</h1><p>請把下方內容填入 Render 的 <b>GOOGLE_DRIVE_REFRESH_TOKEN</b>，儲存部署後即可關閉此頁。</p><code>${escaped}</code><p>這是私密憑證，請勿貼到聊天室或 GitHub。</p>`;
         res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});return res.end(html);
       }
+      if(req.method==='GET'&&requestUrl.pathname==='/api/spot-sync/status'){
+        const current=spotJobs.get(drive);
+        if(current?.running)await Promise.race([current.promise,new Promise(resolve=>setTimeout(resolve,8000).unref())]);
+        return sendJson(res,200,{ok:true,data:spotStatus(drive)});
+      }
+      if(req.method==='POST'&&requestUrl.pathname==='/api/spot-sync/resume'){
+        await openLibrary(drive,req.headers['x-word-key'],fetchImpl);
+        const [latest,prior]=await googleDrive.listBackups(drive,fetchImpl);
+        if(latest){
+          const {trips}=await googleDrive.readBackup(drive,latest.id,fetchImpl);
+          queueSpots(drive,fetchImpl,trips,async()=>prior?(await googleDrive.readBackup(drive,prior.id,fetchImpl)).trips:trips);
+        }
+        return sendJson(res,200,{ok:true,data:spotStatus(drive)});
+      }
       if(requestUrl.pathname==='/api/word-library'&&['GET','POST'].includes(req.method)){
         const q=requestUrl.searchParams,kind=q.get('kind');
         if(!['spot','draft'].includes(kind))throw new FetchError('BAD_KIND','請選擇景點或草稿');
@@ -544,11 +608,12 @@ function createServer(options = {}) {
 
 if (require.main === module) {
   const host = process.env.HOST || '0.0.0.0';
-  createServer().listen(PORT, host, () => {console.log(`Travel Assistant Pro: http://localhost:${PORT}`);backgroundCatalogController=startBackgroundCatalogRefresh({initialDelayMs:10_000})});
+  const drive=googleDrive.driveConfig();
+  createServer({drive}).listen(PORT, host, () => {console.log(`Travel Assistant Pro: http://localhost:${PORT}`);backgroundCatalogController=startBackgroundCatalogRefresh({drive,initialDelayMs:10_000})});
 }
 
 module.exports = { FetchError, ITTMS_AGENT, validateItineraryUrl, validateBesttourUrl, htmlToText, fetchOfficialItinerary,
   fetchBesttourApiItinerary, fetchItinerarySchedule, matchSchedule, searchItineraryContents, fetchItineraryImage, fetchBesttourSearch, fetchItineraryPage, fetchBesttourPage,
-  BACKGROUND_SEARCH_KEYWORDS, taipeiCatalogRange, fetchBackgroundCatalog, refreshDriveCatalog, startBackgroundCatalogRefresh,
+  BACKGROUND_SEARCH_KEYWORDS, taipeiCatalogRange, fetchBackgroundCatalog, refreshDriveCatalog, startBackgroundCatalogRefresh, queueSpots, spotStatus,
   safeEqual, isAuthorized, createServer };
 

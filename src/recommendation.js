@@ -232,7 +232,7 @@
     const old = oldTrip || {}, fresh = officialTrip || {};
     return { ...fresh, ...old,
       code:fresh.code || old.code, title:fresh.title || old.title, mainTitle:fresh.mainTitle || fresh.title || old.mainTitle,
-      price:fresh.price || old.price, dates:fresh.dates || old.dates, seats:Number.isFinite(Number(fresh.seats)) ? Number(fresh.seats) : old.seats,
+      days:fresh.days||old.days, price:fresh.price || old.price, dates:fresh.dates || old.dates, seats:Number.isFinite(Number(fresh.seats)) ? Number(fresh.seats) : old.seats,
       airline:fresh.airline || old.airline, destination:fresh.destination || old.destination, url:fresh.url || old.url,
       departureCity:fresh.departureCity || old.departureCity, travelStatus:fresh.travelStatus ?? old.travelStatus,
       guaranteedDeparture:fresh.guaranteedDeparture ?? old.guaranteedDeparture, promotions:fresh.promotions ?? old.promotions,
@@ -356,6 +356,7 @@
       localStorage.removeItem('travelCatalogRefreshStartedAt');
       allSyncActive = false; allSyncButton.disabled = false;
       if(allSyncChanged)document.dispatchEvent(new CustomEvent('travel:catalog-refresh-complete'));
+      else if(!allSyncCancelled&&!allSyncFailed)document.dispatchEvent(new CustomEvent('travel:catalog-unchanged'));
     });
     setTimeout(async()=>{if(await global.travelDriveCatalogReady !== true)return;const started=Date.parse(localStorage.getItem('travelCatalogRefreshStartedAt')||''),alreadyRunning=Number.isFinite(started)&&Date.now()-started<2*60*60*1000;if(shouldRefreshCatalog(localStorage.getItem('travelCatalogLastRefresh'))&&!alreadyRunning&&!allSyncActive&&!syncButton.disabled){localStorage.setItem('travelCatalogRefreshStartedAt',new Date().toISOString());const status=$('syncStatus');status.className='status show warn';status.textContent='已確認 Drive 資料，正在比對官網新增或變更的行程…';allSyncButton.click()}},1500);
     syncButton.addEventListener('click', async () => {
@@ -391,7 +392,7 @@
             const old = byCode.get(trip.code);
             if (old) {
               const merged = mergeOfficialTrip(old, trip);
-              const changed = ['title','mainTitle','price','dates','seats','airline','destination','url','departureCity','travelStatus','guaranteedDeparture','promotions'].some(key => JSON.stringify(old[key] ?? null) !== JSON.stringify(merged[key] ?? null));
+              const changed = ['title','mainTitle','days','price','dates','seats','airline','destination','url','departureCity','travelStatus','guaranteedDeparture','promotions'].some(key => JSON.stringify(old[key] ?? null) !== JSON.stringify(merged[key] ?? null));
               if (changed) { byCode.set(trip.code, merged); checkpoint.updated++; }
               else checkpoint.skipped++;
             }
@@ -422,6 +423,7 @@
         localStorage.removeItem('travelSyncCheckpoint');
         $('syncProgress').value = 100; $('syncProgressPercent').textContent = '100%'; $('syncProgressText').textContent = '同步完成';
         if (typeof global.renderDb === 'function') global.renderDb();if(changedDuringRun||checkpoint.added||checkpoint.updated)document.dispatchEvent(new CustomEvent('travel:database-updated',{detail:{source:'official-sync',deferBackup:allSyncActive}}));
+        else if(!allSyncActive)document.dispatchEvent(new CustomEvent('travel:catalog-unchanged'));
         status.className = 'status show ok';
         status.textContent = `同步完成：新增 ${checkpoint.added} 團、更新 ${checkpoint.updated} 團、略過未變更 ${checkpoint.skipped} 團，共檢查 ${checkpoint.processed} 團。`;
       } catch (error) {
