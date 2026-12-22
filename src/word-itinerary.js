@@ -8,7 +8,11 @@ const blankDay=()=>({...Object.fromEntries(DAY_KEYS.map(key=>[key,''])),attracti
 const blankState=(days=5)=>({region:'',title:'',subtitle:'',notes:'',days:Array.from({length:days},blankDay)});
 function normalizeImage(image){if(!image||typeof image!=='object'||!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/i.test(String(image.data||'')))return null;return{data:String(image.data),name:String(image.name||'景點圖片'),type:/^data:image\/png/i.test(image.data)?'image/png':'image/jpeg',width:Math.max(1,Number(image.width)||1200),height:Math.max(1,Number(image.height)||800)}}
 function normalizeState(value){if(!value||typeof value!=='object'||!Array.isArray(value.days)||value.days.length<1||value.days.length>60)throw Error('天數須為 1～60 天');const state={region:String(value.region||''),title:String(value.title||''),subtitle:String(value.subtitle||''),notes:String(value.notes||''),days:value.days.map(day=>{const row=blankDay();DAY_KEYS.forEach(key=>row[key]=String(day?.[key]||''));row.attractions=Array.isArray(day?.attractions)?day.attractions.map(item=>({name:String(item?.name||''),description:String(item?.description||''),image:normalizeImage(item?.image),...(item?.code?{code:String(item.code),day:Number(item.day)||null}:{}),...(item?.season?{season:String(item.season)}:{})})):[];return row})};return state}
-const searchKey=value=>String(value||'').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,'');
+const searchKey=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,'');
+function matchesSpot(name,key){
+  const value=searchKey(name);
+  return value.includes(key)||(/^(流星瀑布|銀河瀑布|銀河流星瀑布|流星銀河瀑布)$/.test(key)&&/(流星銀河|銀河流星)(冰瀑布?|瀑布)/.test(value));
+}
 const REGION_RULES={
   日本:{codes:['TYO','NRT','HND','OSA','KIX','UKB','NGO','SPK','CTS','HKD','AKJ','AXT','KUH','OBO','MMB','SHB','SDJ','FUK','KMJ','OKA','AOJ','TOY','HIJ','TAK','KOJ','MYJ','KCZ','FSZ','HNA','KMQ','OKJ','KMI','OIT','NGS','YGJ','IZO','KMQ','ASJ','ISG'],terms:['日本','東京','大阪','北海道','日本東北','九州','沖繩','關西','北陸','名古屋','四國','廣島','岡山','富山','立山','黑部']},
   韓國:{codes:['SEL','ICN','GMP','PUS','CJU','TAE','CJJ','MWX','YNY'],terms:['韓國','首爾','釜山','濟州','仁川','江原道']},
@@ -28,11 +32,11 @@ function seasonalLabel(item){
  if(/芝櫻|紫藤|薰衣草|繡球|花海/.test(name))return '花季限定';
  if(/賞櫻|桜祭|櫻花季|櫻花祭/.test(text)||/櫻花|桜/.test(name))return '賞櫻／花季';
  if(/賞楓|紅葉季|楓紅限定/.test(text)||/楓|紅葉/.test(name))return '賞楓／紅葉';
- if(/冬季限定|冰雪祭|流冰|冰瀑|玩雪|賞雪/.test(name))return '冬季限定';
+ if(/冬季限定|冰雪祭|流冰|冰瀑|[（(]冬[)）]|玩雪|賞雪/.test(name))return '冬季限定';
  return '一般行程';
 }
 const complete=item=>item.source==='view'&&item.description?.trim()&&item.imageUrl;
-function attractionChoices(results,query){const key=searchKey(query),choices=[];(results||[]).forEach(result=>(result.matches||[]).forEach(match=>{const details=match.attractionDetails||[];if(details.length)details.forEach(item=>choices.push({code:result.code,day:match.day,name:item.name,description:item.description||'',imageUrl:item.image||'',source:item.source||''}));else(match.attractions||[]).forEach(name=>choices.push({code:result.code,day:match.day,name,description:'',imageUrl:'',source:''}))}));const ranked=choices.map(item=>{const name=searchKey(item.name),description=searchKey(item.description),nameScore=name===key?1000:name.startsWith(key)?850:name.includes(key)?700:0,quality=(complete(item)?500:0)+(item.source==='view'?80:0)+(item.description?20:0)+(item.imageUrl?10:0);return{...item,season:seasonalLabel(item),score:nameScore?nameScore+quality:0}}).filter(item=>item.score).sort((a,b)=>b.score-a.score||String(a.name).length-String(b.name).length),seen=new Set;return ranked.filter(item=>{const identity=[searchKey(item.name),searchKey(item.description),item.imageUrl].join('|');if(seen.has(identity))return false;seen.add(identity);return true}).slice(0,30)}
+function attractionChoices(results,query){const key=searchKey(query),choices=[];(results||[]).forEach(result=>(result.matches||[]).forEach(match=>{const details=match.attractionDetails||[];if(details.length)details.forEach(item=>choices.push({code:result.code,day:match.day,name:item.name,description:item.description||'',imageUrl:item.image||'',source:item.source||''}));else(match.attractions||[]).forEach(name=>choices.push({code:result.code,day:match.day,name,description:'',imageUrl:'',source:''}))}));const ranked=choices.map(item=>{const name=searchKey(item.name),description=searchKey(item.description),nameScore=name===key?1000:name.startsWith(key)?850:matchesSpot(name,key)?700:0,quality=(complete(item)?500:0)+(item.source==='view'?80:0)+(item.description?20:0)+(item.imageUrl?10:0);return{...item,season:seasonalLabel(item),score:nameScore?nameScore+quality:0}}).filter(item=>item.score).sort((a,b)=>b.score-a.score||String(a.name).length-String(b.name).length),seen=new Set;return ranked.filter(item=>{const identity=[searchKey(item.name),searchKey(item.description),item.imageUrl].join('|');if(seen.has(identity))return false;seen.add(identity);return true}).slice(0,30)}
 function bestAttractionMatch(results,query){return attractionChoices(results,query)[0]||null}
 function filename(state){return(String(state.title||'行程表').trim()||'行程表').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,90)}
 function buildBrochureDocx(input){
@@ -77,7 +81,7 @@ function install(){if(typeof document==='undefined'||document.getElementById('wo
     for(let offset=0;offset<limit;offset+=50){
       const batch=codes.slice(offset,offset+50);
       button.textContent='停止查詢 '+Math.min(offset+50,limit)+'/'+limit;
-      const params=new URLSearchParams({codes:batch.join(','),keywords:query});
+      const params=new URLSearchParams({codes:batch.join(','),keywords:['流星瀑布','銀河瀑布','銀河流星瀑布','流星銀河瀑布'].includes(searchKey(query))?query+',流星銀河,銀河流星':query});
       let data;
       for(let attempt=0;attempt<2;attempt++){
         signal.throwIfAborted();
@@ -219,5 +223,5 @@ function installRegionControl(){if(typeof document==='undefined'||document.getEl
 function installWidePreview(){if(typeof document==='undefined'||document.getElementById('wordWidePreviewStyle'))return;const style=document.createElement('style');style.id='wordWidePreviewStyle';style.textContent='.wrap{max-width:1500px}.word-layout{width:100%;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:18px}.word-layout>*,.word-preview-wrap,.word-paper{min-width:0;max-width:100%}.word-preview-wrap{top:82px;max-height:calc(100vh - 100px);overflow-y:auto;overscroll-behavior:contain;padding-right:6px;scrollbar-gutter:stable}.word-preview-wrap>b{position:sticky;top:0;z-index:2;display:block;background:#fff;padding:4px 0 9px}.word-paper{width:100%;padding:20px;overflow:hidden;overflow-wrap:anywhere}.word-paper table{table-layout:fixed}.word-paper .word-preview-attraction{font-size:15px;line-height:1.65}@media(max-width:1050px){.word-layout{grid-template-columns:1fr}.word-preview-wrap{position:static;max-height:none;overflow:visible;padding-right:0}.word-preview-wrap>b{position:static}}';document.head.appendChild(style)}
 function start(){install();installRegionControl();installWidePreview()}
 if(typeof document!=='undefined'){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start()}
-return{blankAttraction,blankDay,blankState,normalizeState,searchKey,tripMatchesRegion,catalogCandidates,seasonalLabel,attractionChoices,bestAttractionMatch,filename,zip,buildDocx,install};
+return{blankAttraction,blankDay,blankState,normalizeState,matchesSpot,searchKey,tripMatchesRegion,catalogCandidates,seasonalLabel,attractionChoices,bestAttractionMatch,filename,zip,buildDocx,install};
 });

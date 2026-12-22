@@ -50,6 +50,11 @@ test('Drive spot is isolated from backups and drafts; repeated imports deduplica
  await assert.rejects(lib.read('draft',saved.id),/找不到/);
  assert.throws(()=>record('spot',{...spot,image:null}),/圖片/);
 });
+test('waterfall alias matches reordered winter names without unrelated falls',()=>{
+  assert.equal(w.matchesSpot('流星、銀河冰瀑(冬)','流星瀑布'),true);
+  assert.equal(w.seasonalLabel({name:'流星、銀河瀑布(冬)'}),'冬季限定');
+  assert.equal(w.matchesSpot('白鬚瀑布','流星瀑布'),false);
+});
 test('indirect mentions and descriptions of snow do not select another view or season',()=>{
  const result=w.attractionChoices([{matches:[{attractionDetails:[{name:'東北新幹線',description:'接著參觀百萬夜景',image:'train',source:'view'}]}]}],'百萬夜景');
  assert.equal(result.length,0);

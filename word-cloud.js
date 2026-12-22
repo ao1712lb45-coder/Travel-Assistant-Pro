@@ -4,7 +4,7 @@ const {accessToken,GoogleDriveError} = require('./google-drive-store');
 const FOLDER='旅遊助手｜獨立景點資料庫';
 const fail=(message,status=502)=>{throw new GoogleDriveError('WORD_CLOUD',message,status)};
 const root='https://www.googleapis.com/drive/v3/files';
-const normalize=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,'');
+const {matchesSpot,searchKey:normalize}=require('./src/word-itinerary');
 const clean=(value,n)=>String(value||'').trim().slice(0,n);
 function record(kind, input) {
   if(!['spot','draft'].includes(kind))fail('資料類型不正確',400);
@@ -55,7 +55,7 @@ async function openLibrary(config,key,request=fetch){
       const key=normalize(query);
       return (await files(kind)).flatMap(file=>{
         let meta;try{meta=JSON.parse(file.description)}catch{return []}
-        if(meta?.kind!==kind||(region&&region!==meta.region)||!normalize(meta.name).includes(key))return [];
+        if(meta?.kind!==kind||(region&&region!==meta.region)||!matchesSpot(meta.name,key))return [];
         return [{id:file.id,created:file.createdTime,name:meta.name,code:meta.code,day:meta.day,region:meta.region,season:meta.season}];
       });
     },
