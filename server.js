@@ -6,6 +6,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const dns = require('node:dns');
 const googleDrive = require('./google-drive-store');
+const {openLibrary}=require('./word-cloud');
+const catalog=require('./src/cloud-database');
 
 // Render can resolve Besttour's API to an IPv6 route that never completes.
 // Prefer the working IPv4 route while still allowing IPv6 as a fallback.
@@ -230,17 +232,19 @@ async function fetchItinerarySchedule(code, fetchImpl = fetch) {
 }
 
 function matchSchedule(schedule, keywords) {
+  const compact=text=>text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,'');
+  const includes=(text,term)=>text.toLowerCase().includes(term)||Boolean(compact(term)&&compact(text).includes(compact(term)));
   const terms = [...new Set((keywords || []).map(value => String(value).trim().toLowerCase()).filter(Boolean))].slice(0, 30);
   const matches = [];
   schedule.forEach(day => {
     const lower = day.content.toLowerCase();
-    const matchedTerms = terms.filter(term => lower.includes(term));
+    const matchedTerms = terms.filter(term => includes(lower,term));
     if (!matchedTerms.length) return;
-    const first = Math.min(...matchedTerms.map(term => lower.indexOf(term)).filter(index => index >= 0));
+    const first = Math.min(lower.length,...matchedTerms.map(term => lower.indexOf(term)).filter(index => index >= 0));
     const start = Math.max(0, first - 45), end = Math.min(day.content.length, first + 115);
-    const attractionDetails=(day.attractionDetails||[]).filter(item=>matchedTerms.some(term=>item.name.toLowerCase().includes(term)||item.description.toLowerCase().includes(term)));
+    const attractionDetails=(day.attractionDetails||[]).filter(item=>matchedTerms.some(term=>includes(item.name,term)||includes(item.description,term)));
     matches.push({ day:day.day, date:day.date, title:day.title, matchedTerms, excerpt:day.content.slice(start, end).replace(/\s+/g, ' '),
-      attractions:day.attractions.filter(name => matchedTerms.some(term => name.toLowerCase().includes(term))), attractionDetails, images:day.images.slice(0, 4) });
+      attractions:day.attractions.filter(name => matchedTerms.some(term => includes(name,term))), attractionDetails, images:day.images.slice(0, 4) });
   });
   return matches;
 }
@@ -263,11 +267,11 @@ async function searchItineraryContents(codes, keywords, fetchImpl = fetch) {
 
 async function fetchItineraryImage(value, fetchImpl = fetch) {
   let url; try { url = new URL(String(value || '')); } catch (_) { throw new FetchError('INVALID_IMAGE_URL', '景點圖片網址無法辨識。'); }
-  if (url.protocol !== 'https:' || !ITINERARY_IMAGE_HOSTS.has(url.hostname.toLowerCase())) throw new FetchError('IMAGE_HOST_NOT_ALLOWED', '只允許讀取行程官網的景點圖片。', 403);
-  const response = await fetchImpl(url, { headers:{ accept:'image/png,image/jpeg' }, redirect:'follow' });
+  if (url.protocol !== 'https:' || url.port || url.username || url.password || !(ITINERARY_IMAGE_HOSTS.has(url.hostname.toLowerCase()) || (url.hostname==='dms.hsihung.com.tw' && /^\/api\/hsihung\/\d+$/.test(url.pathname)))) throw new FetchError('IMAGE_HOST_NOT_ALLOWED', '只允許讀取行程官網的景點圖片。', 403);
+  const response = await fetchImpl(url, { headers:{ accept:'image/png,image/jpeg,image/webp' }, redirect:'error',signal:AbortSignal.timeout(18000) });
   if (!response.ok) throw new FetchError('IMAGE_FETCH_FAILED', '景點圖片暫時無法讀取。', 502);
   const type = String(response.headers.get('content-type') || '').split(';')[0].toLowerCase();
-  if (!['image/png','image/jpeg'].includes(type)) throw new FetchError('INVALID_IMAGE_TYPE', '景點圖片格式不是 JPG 或 PNG。', 415);
+  if (!['image/png','image/jpeg','image/webp'].includes(type)) throw new FetchError('INVALID_IMAGE_TYPE', '景點圖片格式不是 JPG、PNG 或 WebP。', 415);
   const declared = Number(response.headers.get('content-length') || 0);
   if (declared > 8 * 1024 * 1024) throw new FetchError('IMAGE_TOO_LARGE', '景點圖片超過 8 MB。', 413);
   const bytes = Buffer.from(await response.arrayBuffer());
@@ -420,12 +424,26 @@ async function fetchBackgroundCatalog(fetchImpl=fetch,now=new Date()){
   for(const keyword of BACKGROUND_SEARCH_KEYWORDS){let page=1,totalPages=1;do{const result=await fetchBesttourSearch({keyword,dateFrom:range.from,dateTo:range.to,page,pageSize:50},fetchImpl);for(const trip of result.trips||[]){const code=String(trip.code||'').toUpperCase();if(code)byCode.set(code,trip)}totalPages=Math.min(100,Number(result.totalPages)||1);page++}while(page<=totalPages)}
   return{range,trips:[...byCode.values()]};
 }
+let backupQueue=Promise.resolve();
+function commitCatalog(drive,fetchImpl,input,baseId){
+  const task=backupQueue.then(async()=>{
+    const [latest]=await googleDrive.listBackups(drive,fetchImpl);
+    if((latest?.id||'')!==baseId)throw new googleDrive.GoogleDriveError('STALE_VERSION','雲端版本已更新，請重新同步。',409);
+    const previous=catalog.backupTripCount(latest);
+    if(previous>0&&input.trips.length<previous*.8)throw new googleDrive.GoogleDriveError('SHRINK','行程數減少超過 20%，已停止覆蓋，請核對雲端版本。',409);
+    const backup=await googleDrive.createBackup(drive,input,fetchImpl);
+    const retention=await googleDrive.pruneBackups(drive,fetchImpl,3);
+    return {...backup,retention};
+  });
+  backupQueue=task.catch(()=>{});
+  return task;
+}
 async function refreshDriveCatalog(drive=googleDrive.driveConfig(),fetchImpl=fetch,now=new Date()){
   if(!drive.configured)return{skipped:true,reason:'Google Drive 尚未完成設定'};
   const backups=await googleDrive.listBackups(drive,fetchImpl),latest=backups[0]?await googleDrive.readBackup(drive,backups[0].id,fetchImpl):{trips:[],clients:[]},official=await fetchBackgroundCatalog(fetchImpl,now),byCode=new Map((latest.trips||[]).map(trip=>[String(trip.code||'').toUpperCase(),trip]));
   let added=0,updated=0;for(const trip of official.trips){const code=String(trip.code||'').toUpperCase(),old=byCode.get(code);if(!old)added++;else if(['title','mainTitle','price','dates','seats','travelStatus','guaranteedDeparture','promotions','destination','departureCity'].some(key=>String(old[key]??'')!==String(trip[key]??''))){updated++;}else continue;byCode.set(code,{...(old||{}),...trip,code,updated:new Date(now).toISOString()})}
   if(!added&&!updated)return{skipped:false,added,updated,officialCount:official.trips.length,totalTrips:byCode.size,range:official.range,unchanged:true};
-  const backup=await googleDrive.createBackup(drive,{trips:[...byCode.values()],clients:Array.isArray(latest.clients)?latest.clients:[]},fetchImpl),retention=await googleDrive.pruneBackups(drive,fetchImpl,3);
+  const backup=await commitCatalog(drive,fetchImpl,{trips:catalog.activeTrips([...byCode.values()],now),clients:latest.clients||[],deletedClients:latest.deletedClients||{}},backups[0]?.id||''),retention=backup.retention;
   return{skipped:false,added,updated,officialCount:official.trips.length,totalTrips:byCode.size,clientCount:Array.isArray(latest.clients)?latest.clients.length:0,range:official.range,backupId:backup.id,retention};
 }
 function startBackgroundCatalogRefresh(options={}){
@@ -440,7 +458,7 @@ function serveFile(res, pathname) {
   if (!target.startsWith(ROOT + path.sep) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) return false;
   let data = fs.readFileSync(target);
   if (relative === 'index.html') {
-    const injection = '<script src="/src/tour-parser.js"></script><script src="/src/daily-prices.js"></script><script src="/src/besttour-url-fetch.js"></script><script src="/src/bulk-itinerary-import.js"></script><script src="/src/recommendation.js"></script><script src="/src/copy-generator.js"></script><script src="/src/marketing-suite.js"></script><script src="/src/crm.js"></script><script src="/src/business-enhancements.js"></script><script src="/src/enterprise-proposal.js"></script><script src="/src/search-assistant.js"></script><script src="/src/cloud-database.js"></script><script src="/src/word-itinerary.js"></script><script src="/src/database-ui-performance.js"></script><script src="/src/app-shell.js"></script><script src="/src/v2-ui.js"></script>';
+    const injection = '<script src="/src/tour-parser.js"></script><script src="/src/daily-prices.js"></script><script src="/src/besttour-url-fetch.js"></script><script src="/src/bulk-itinerary-import.js"></script><script src="/src/recommendation.js"></script><script src="/src/copy-generator.js"></script><script src="/src/marketing-suite.js"></script><script src="/src/crm.js"></script><script src="/src/business-enhancements.js"></script><script src="/src/enterprise-proposal.js"></script><script src="/src/search-assistant.js"></script><script src="/src/cloud-database.js"></script><script src="/src/word-library.js"></script><script src="/src/word-itinerary.js"></script><script src="/src/database-ui-performance.js"></script><script src="/src/app-shell.js"></script><script src="/src/v2-ui.js"></script>';
     data = Buffer.from(data.toString('utf8').replace('</body>', injection + '</body>'));
   }
   const types = { '.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg' };
@@ -480,7 +498,20 @@ function createServer(options = {}) {
         const html=`<!doctype html><meta charset="utf-8"><title>Google Drive 授權完成</title><style>body{font-family:system-ui;max-width:760px;margin:60px auto;padding:24px}code{display:block;word-break:break-all;background:#eef6f5;padding:16px;border-radius:10px}b{color:#087a70}</style><h1>Google Drive 授權成功</h1><p>請把下方內容填入 Render 的 <b>GOOGLE_DRIVE_REFRESH_TOKEN</b>，儲存部署後即可關閉此頁。</p><code>${escaped}</code><p>這是私密憑證，請勿貼到聊天室或 GitHub。</p>`;
         res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});return res.end(html);
       }
-      if(req.method==='POST'&&requestUrl.pathname==='/api/google-drive/backups'){const data=await googleDrive.createBackup(drive,await readJsonBody(req,64*1024*1024),fetchImpl);data.retention=await googleDrive.pruneBackups(drive,fetchImpl,3);return sendJson(res,200,{ok:true,data})}
+      if(requestUrl.pathname==='/api/word-library'&&['GET','POST'].includes(req.method)){
+        const q=requestUrl.searchParams,kind=q.get('kind');
+        if(!['spot','draft'].includes(kind))throw new FetchError('BAD_KIND','請選擇景點或草稿');
+        const library=await openLibrary(drive,req.headers['x-word-key'],fetchImpl);
+        const data=req.method==='POST'?await library.save(kind,await readJsonBody(req,kind==='draft'?64*1024*1024:12*1024*1024)):
+          q.has('id')?await library.read(kind,q.get('id')):await library.search(kind,q.get('query'),q.get('region'));
+        return sendJson(res,200,{ok:true,data});
+      }
+      if(req.method==='POST'&&requestUrl.pathname==='/api/google-drive/backups'){
+        const input=await readJsonBody(req,64*1024*1024);
+        if(typeof input.baseId!=='string'||!Array.isArray(input.trips)||!Array.isArray(input.clients))throw new FetchError('STALE_CLIENT','請重新整理網站後再同步。',409);
+        const data=await commitCatalog(drive,fetchImpl,input,input.baseId);
+        return sendJson(res,200,{ok:true,data});
+      }
       if(req.method==='GET'&&requestUrl.pathname==='/api/google-drive/backups')return sendJson(res,200,{ok:true,data:{backups:await googleDrive.listBackups(drive,fetchImpl)}});
       if(req.method==='GET'&&requestUrl.pathname==='/api/google-drive/backups/restore')return sendJson(res,200,{ok:true,data:await googleDrive.readBackup(drive,requestUrl.searchParams.get('id'),fetchImpl)});
       if (req.method === 'GET' && ['/api/itinerary/fetch', '/api/besttour/fetch'].includes(requestUrl.pathname)) {

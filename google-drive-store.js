@@ -64,7 +64,7 @@ async function createBackup(config, data, fetchImpl = fetch) {
   const trips = Array.isArray(data.trips) ? data.trips : [], clients = Array.isArray(data.clients) ? data.clients : [];
   if (!trips.length && !clients.length) throw new GoogleDriveError('EMPTY_BACKUP','沒有可備份的行程或 CRM 資料。',400);
   const createdAt = new Date().toISOString();
-  const contents = Buffer.from(JSON.stringify({ version:1, createdAt, tripCount:trips.length, clientCount:clients.length, trips, clients }));
+  const contents = Buffer.from(JSON.stringify({ version:1, createdAt, tripCount:trips.length, clientCount:clients.length, trips, clients, deletedClients:data.deletedClients||{} }));
   const token = await authorized(config,fetchImpl);
   const filename = `travel-assistant-backup-${createdAt.replace(/[:.]/g,'-')}.json`;
   const start = await fetchImpl('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,createdTime,size', {
