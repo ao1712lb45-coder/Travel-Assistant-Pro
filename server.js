@@ -439,6 +439,34 @@ function commitCatalog(drive,fetchImpl,input,baseId){
   backupQueue=task.catch(()=>{});
   return task;
 }
+const asiaProgress={running:false};
+function startAsia(drive){
+  if(!drive.configured)return;
+  async function run(){
+    asiaProgress.running=true;
+    delete asiaProgress.error;
+    let delay=60000;
+    try{
+      const result=await require('./asia-backfill').runAsia({
+        drive,fetchImpl:fetch,
+        async loadTrips(){
+          const [latest]=await googleDrive.listBackups(drive);
+          if(!latest)throw Error('no backup');
+          return (await googleDrive.readBackup(drive,latest.id)).trips;
+        },
+        schedule:code=>fetchItinerarySchedule(code),image:url=>fetchItineraryImage(url),
+        progress:data=>Object.assign(asiaProgress,data,{updated:new Date().toISOString()})
+      });
+      if(!result.pending)return;
+      delay=result.ready?5000:3600000;
+    }catch(e){
+      asiaProgress.error='等待重試';
+      console.warn('Asia spot import',e.code||e.name);
+    }finally{asiaProgress.running=false}
+    setTimeout(run,delay).unref();
+  }
+  setTimeout(run,3000).unref();
+}
 const spotJobs=new WeakMap();
 function queueSpots(drive,fetchImpl,trips,previous){
   let job=spotJobs.get(drive);
@@ -548,6 +576,10 @@ function createServer(options = {}) {
         const html=`<!doctype html><meta charset="utf-8"><title>Google Drive 授權完成</title><style>body{font-family:system-ui;max-width:760px;margin:60px auto;padding:24px}code{display:block;word-break:break-all;background:#eef6f5;padding:16px;border-radius:10px}b{color:#087a70}</style><h1>Google Drive 授權成功</h1><p>請把下方內容填入 Render 的 <b>GOOGLE_DRIVE_REFRESH_TOKEN</b>，儲存部署後即可關閉此頁。</p><code>${escaped}</code><p>這是私密憑證，請勿貼到聊天室或 GitHub。</p>`;
         res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});return res.end(html);
       }
+      if(req.method==='GET'&&requestUrl.pathname==='/api/asia-import/status'){
+        if(asiaProgress.running&&requestUrl.searchParams.has('wait'))await new Promise(resolve=>setTimeout(resolve,12000));
+        return sendJson(res,200,{ok:true,data:asiaProgress});
+      }
       if(req.method==='GET'&&requestUrl.pathname==='/api/spot-sync/status'){
         const current=spotJobs.get(drive);
         if(current?.running)await Promise.race([current.promise,new Promise(resolve=>setTimeout(resolve,8000).unref())]);
@@ -609,7 +641,7 @@ function createServer(options = {}) {
 if (require.main === module) {
   const host = process.env.HOST || '0.0.0.0';
   const drive=googleDrive.driveConfig();
-  createServer({drive}).listen(PORT, host, () => {console.log(`Travel Assistant Pro: http://localhost:${PORT}`);backgroundCatalogController=startBackgroundCatalogRefresh({drive,initialDelayMs:10_000})});
+  createServer({drive}).listen(PORT, host, () => {console.log(`Travel Assistant Pro: http://localhost:${PORT}`);startAsia(drive);backgroundCatalogController=startBackgroundCatalogRefresh({drive,initialDelayMs:10_000})});
 }
 
 module.exports = { FetchError, ITTMS_AGENT, validateItineraryUrl, validateBesttourUrl, htmlToText, fetchOfficialItinerary,

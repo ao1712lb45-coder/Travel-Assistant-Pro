@@ -20,7 +20,7 @@ function record(kind, input) {
   return {kind,name,region:clean(input.region,20),season:clean(input.season,40),description:clean(input.description,30000),
     code:clean(input.code,24),day:Number(input.day)||null,image:{data,name:clean(input.image.name,150)}};
 }
-async function openLibrary(config,key,request=fetch){
+async function openLibrary(config,key,request=fetch,indexNameLocal){
   const denied=()=>fail('請輸入 Drive 景點資料夾內的 Word 連線碼。',403);
   if(key!==WORKER&&!/^[a-f0-9]{64}$/.test(key||''))denied();
   if(!config.configured)fail('Drive 尚未連線',503);
@@ -76,7 +76,7 @@ async function openLibrary(config,key,request=fetch){
     return saved;
   }
   if(key===WORKER){
-    const indexName='ta-itinerary-sync-v1.json';
+    const indexName=indexNameLocal||'ta-itinerary-sync-v1.json';
     const found=await list(folder,"name = '"+indexName+"' and mimeType = 'application/json'");
     if(found.length>1)fail('景點同步進度有多個版本，已暫停更新');
     let fileId=found[0]?.id,etag,known;
@@ -128,4 +128,5 @@ async function openLibrary(config,key,request=fetch){
   };
 }
 const openSpotWriter=(config,request)=>openLibrary(config,WORKER,request);
-module.exports={openLibrary,openSpotWriter,record};
+const openAsiaWriter=(config,request)=>openLibrary(config,WORKER,request,"ta-asia-backfill-v1.json");
+module.exports={openAsiaWriter,openLibrary,openSpotWriter,record};

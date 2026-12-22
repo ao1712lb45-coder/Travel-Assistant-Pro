@@ -24,7 +24,7 @@ function reconcile(remote,local){
 }
 function install(){
  if(typeof document==='undefined'||document.getElementById('cloudDatabasePanel'))return;const section=document.getElementById('syncBesttour')?.closest('.section');if(!section)return;
- const panel=document.createElement('div');panel.id='cloudDatabasePanel';panel.className='hint';panel.style.marginTop='10px';panel.innerHTML=`<b>Google Drive 資料庫</b><div class="small" style="margin-top:4px;color:#087a55">已開啟自動備份；資料異動後會自動同步，並僅保留最新 3 份。</div><div id="driveDatabaseStatus" class="small" style="margin-top:5px">正在確認連接…</div><div id="driveSpotStatus" class="small" role="status" style="margin-top:6px">景點庫｜與行程同步更新，手動版本會保留。</div><div id="driveDatabaseDetails" class="small" style="margin-top:4px">本機行程 —｜CRM —｜最後同步 —</div><div id="cloudProgressWrap" style="margin-top:8px"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span id="cloudProgressStage">準備同步</span><b id="cloudProgressPercent">0%</b></div><div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="height:9px;margin-top:4px;background:#dce9e7;border-radius:999px;overflow:hidden"><div id="cloudProgressBar" style="width:0%;height:100%;background:#12988d;transition:width .25s"></div></div></div><div class="btnrow"><button id="driveConnect" type="button" style="display:none">連接 Google Drive</button><button id="driveSyncNow" type="button" class="primary">立即同步到 Drive</button></div><div class="grid2" style="margin-top:8px"><select id="driveBackupSelect"><option value="">正在載入 Drive 資料…</option></select><button id="driveRestoreBackup" type="button">從 Drive 還原</button></div>`;section.querySelector('h2').insertAdjacentElement('afterend',panel);
+ const panel=document.createElement('div');panel.id='cloudDatabasePanel';panel.className='hint';panel.style.marginTop='10px';panel.innerHTML=`<b>Google Drive 資料庫</b><div class="small" style="margin-top:4px;color:#087a55">已開啟自動備份；資料異動後會自動同步，並僅保留最新 3 份。</div><div id="driveDatabaseStatus" class="small" style="margin-top:5px">正在確認連接…</div><div id="asiaImportStatus" class="small" style="margin:6px 0;color:#087a55"></div><div id="driveSpotStatus" class="small" role="status" style="margin-top:6px">景點庫｜與行程同步更新，手動版本會保留。</div><div id="driveDatabaseDetails" class="small" style="margin-top:4px">本機行程 —｜CRM —｜最後同步 —</div><div id="cloudProgressWrap" style="margin-top:8px"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span id="cloudProgressStage">準備同步</span><b id="cloudProgressPercent">0%</b></div><div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="height:9px;margin-top:4px;background:#dce9e7;border-radius:999px;overflow:hidden"><div id="cloudProgressBar" style="width:0%;height:100%;background:#12988d;transition:width .25s"></div></div></div><div class="btnrow"><button id="driveConnect" type="button" style="display:none">連接 Google Drive</button><button id="driveSyncNow" type="button" class="primary">立即同步到 Drive</button></div><div class="grid2" style="margin-top:8px"><select id="driveBackupSelect"><option value="">正在載入 Drive 資料…</option></select><button id="driveRestoreBackup" type="button">從 Drive 還原</button></div>`;section.querySelector('h2').insertAdjacentElement('afterend',panel);
  const byId=id=>document.getElementById(id),read=key=>{try{const v=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(v)?v:[]}catch{return[]}},trips=()=>globalThis.TravelTripStorage.read(),clients=()=>read('travelAssistantV2Clients'),snapshot=()=>({trips:trips(),clients:clients(),deletedClients:JSON.parse(localStorage.getItem('travelDeletedClients')||'{}')}),write=data=>{localStorage.setItem('travelDeletedClients',JSON.stringify(data.deletedClients||{}));globalThis.TravelTripStorage.write(data.trips||[]);localStorage.setItem('travelAssistantV2Clients',JSON.stringify(data.clients||[]));globalThis.renderDb?.();document.dispatchEvent(new Event('travel:drive-restored'))},progress=(n,label)=>{byId('cloudProgressBar').style.width=`${n}%`;byId('cloudProgressPercent').textContent=`${n}%`;byId('cloudProgressStage').textContent=label},details=()=>{byId('driveDatabaseDetails').textContent=`本機行程 ${trips().length.toLocaleString('zh-TW')}｜CRM ${clients().length.toLocaleString('zh-TW')}｜最後同步 ${localStorage.getItem('travelDriveLastSync')?new Date(localStorage.getItem('travelDriveLastSync')).toLocaleString('zh-TW'):'—'}`};
  async function json(url,options){
    const controller=new AbortController();
@@ -44,6 +44,21 @@ function install(){
  byId('driveConnect').onclick=()=>{location.href='/api/google-drive/connect'};
  let syncPromise=null,autoTimer=null,pendingAuto=false;
  let catalogChanged=false;
+ if(globalThis.location?.protocol==='https:'){
+   async function watchAsia(){
+     let delay=30000;
+     try{
+       const data=await json('/api/asia-import/status?wait=1');
+       if(data.total){
+         byId('asiaImportStatus').textContent='亞洲景點建庫（不含中國）｜已查 '+data.checked+' / '+data.total+' 團，新增 '+data.added+' 份圖文，待重試 '+data.retry+' 團。'+(data.error||'');
+         if(!data.pending)return;
+         if(data.running)delay=1500;
+       }
+     }catch{}
+     setTimeout(watchAsia,delay);
+   }
+   setTimeout(watchAsia,5000);
+ }
  let spotRun=0;
  async function refreshSpots(){
    const run=++spotRun,box=byId('driveSpotStatus');
